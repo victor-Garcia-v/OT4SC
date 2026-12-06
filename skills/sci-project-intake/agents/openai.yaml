@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目接入与基线"
+  short_description: "接入科学计算源码、输入和环境，明确构建运行与数值正确性标准"
+  default_prompt: "使用 $sci-project-intake 完成此科学计算项目中对应功能的分析，并保留证据和待确认项。"

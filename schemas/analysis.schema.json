@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sci-toolkit:analysis:1.0",
+  "title": "Scientific computation analysis v1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project", "evidence", "sources", "nodes", "edges", "data_objects", "claims", "runs", "metrics", "experiments", "gaps"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "project": {"$ref": "#/$defs/project"},
+    "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+    "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}},
+    "nodes": {"type": "array", "items": {"$ref": "#/$defs/node"}},
+    "edges": {"type": "array", "items": {"$ref": "#/$defs/edge"}},
+    "data_objects": {"type": "array", "items": {"$ref": "#/$defs/data"}},
+    "claims": {"type": "array", "items": {"$ref": "#/$defs/claim"}},
+    "runs": {"type": "array", "items": {"$ref": "#/$defs/run"}},
+    "metrics": {"type": "array", "items": {"$ref": "#/$defs/metric"}},
+    "experiments": {"type": "array", "items": {"$ref": "#/$defs/experiment"}},
+    "gaps": {"type": "array", "items": {"$ref": "#/$defs/gap"}},
+    "visual_canvas": {"$ref": "#/$defs/visualCanvas"},
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:-]*$"},
+    "ids": {"type": "array", "items": {"$ref": "#/$defs/id"}, "uniqueItems": true},
+    "nullableText": {"type": ["string", "null"], "minLength": 1},
+    "status": {"enum": ["observed", "inferred", "unconfirmed"]},
+    "correctness": {"enum": ["pass", "fail", "unknown"]},
+    "hash": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+    "project": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name", "source_revision", "source_root_hint"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "name": {"$ref": "#/$defs/text"},
+        "source_revision": {"$ref": "#/$defs/nullableText"}, "source_root_hint": {"$ref": "#/$defs/nullableText"},
+        "commands": {"type": "object", "additionalProperties": {"type": "string"}},
+        "environment": {"type": "object"}, "correctness_criteria": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "problem_rules_doc": {"$ref": "#/$defs/nullableText"},
+        "native_baseline": {
+          "type": "object", "additionalProperties": false,
+          "required": ["workspace_path", "immutable"],
+          "properties": {
+            "source_revision": {"$ref": "#/$defs/nullableText"},
+            "workspace_path": {"$ref": "#/$defs/text"},
+            "immutable": {"type": "boolean"},
+            "manifest_path": {"$ref": "#/$defs/nullableText"}
+          }
+        },
+        "competition_profile": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "series": {"enum": ["ASC", "SCC", "ISC", "custom"]},
+            "task_type": {"enum": ["scientific_app", "benchmark", "mystery_app", "reproducibility"]},
+            "power_limit_watts": {"type": ["number", "null"], "exclusiveMinimum": 0},
+            "allow_source_modification": {"type": ["boolean", "null"]},
+            "allow_mixed_precision": {"type": ["boolean", "null"]}
+          }
+        },
+        "extensions": {"type": "object"}
+      }
+    },
+    "evidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "locator", "scope"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "kind": {"enum": ["document", "source", "runtime", "measurement", "user"]},
+        "locator": {"$ref": "#/$defs/text"}, "scope": {"$ref": "#/$defs/text"},
+        "source_ref": {"$ref": "#/$defs/id"}, "run_id": {"$ref": "#/$defs/id"}, "version": {"$ref": "#/$defs/text"},
+        "extensions": {"type": "object"}
+      }
+    },
+    "source": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "path", "start_line", "end_line", "sha256"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "path": {"$ref": "#/$defs/text"},
+        "start_line": {"type": "integer", "minimum": 1}, "end_line": {"type": "integer", "minimum": 1},
+        "sha256": {"$ref": "#/$defs/hash"}, "symbol": {"$ref": "#/$defs/text"}, "extensions": {"type": "object"}
+      }
+    },
+    "node": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "label", "status", "evidence_ids", "source_refs"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "kind": {"enum": ["physical", "algorithm", "code", "stage"]},
+        "label": {"$ref": "#/$defs/text"}, "description": {"type": "string"}, "status": {"$ref": "#/$defs/status"},
+        "evidence_ids": {"$ref": "#/$defs/ids"}, "source_refs": {"$ref": "#/$defs/ids"}, "extensions": {"type": "object"}
+      }
+    },
+    "edge": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "from", "to", "relation", "status", "evidence_ids"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "from": {"$ref": "#/$defs/id"}, "to": {"$ref": "#/$defs/id"},
+        "relation": {"enum": ["implements", "possible_call", "observed_call", "precedes", "reads", "writes", "updates", "communicates", "depends_on"]},
+        "status": {"$ref": "#/$defs/status"}, "evidence_ids": {"$ref": "#/$defs/ids"}, "run_id": {"$ref": "#/$defs/id"},
+        "extensions": {"type": "object"}
+      }
+    },
+    "data": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "label", "meaning", "dtype", "shape", "ownership", "status", "evidence_ids", "source_refs"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "label": {"$ref": "#/$defs/text"}, "meaning": {"$ref": "#/$defs/text"},
+        "dtype": {"$ref": "#/$defs/text"}, "shape": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "ownership": {"$ref": "#/$defs/text"}, "status": {"$ref": "#/$defs/status"},
+        "evidence_ids": {"$ref": "#/$defs/ids"}, "source_refs": {"$ref": "#/$defs/ids"},
+        "time_level": {"type": "string"}, "lifetime": {"type": "string"}, "extensions": {"type": "object"}
+      }
+    },
+    "claim": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "text", "status", "evidence_ids"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "text": {"$ref": "#/$defs/text"}, "status": {"$ref": "#/$defs/status"}, "evidence_ids": {"$ref": "#/$defs/ids"}, "extensions": {"type": "object"}}
+    },
+    "run": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "status", "source_revision", "command", "working_directory", "input_hash", "environment", "correctness"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "status": {"enum": ["planned", "observed", "failed"]},
+        "source_revision": {"$ref": "#/$defs/nullableText"}, "command": {"$ref": "#/$defs/text"},
+        "working_directory": {"$ref": "#/$defs/text"}, "input_hash": {"$ref": "#/$defs/hash"}, "environment": {"type": "object"},
+        "correctness": {"$ref": "#/$defs/correctness"}, "started_at": {"type": "string", "format": "date-time"},
+        "version_role": {"enum": ["native", "annotated", "optimized", "experimental"]},
+        "run_track": {"enum": ["clean_benchmark", "profiling"]},
+        "parallel_config": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "nodes": {"type": "integer", "minimum": 1},
+            "mpi_ranks": {"type": "integer", "minimum": 1},
+            "omp_threads": {"type": "integer", "minimum": 1},
+            "gpus": {"type": "integer", "minimum": 0},
+            "binding": {"type": "string"}
+          }
+        },
+        "power_measurement": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "peak_w": {"type": "number", "minimum": 0},
+            "avg_w": {"type": "number", "minimum": 0},
+            "energy_j": {"type": "number", "minimum": 0},
+            "source": {"$ref": "#/$defs/text"}
+          }
+        },
+        "artifacts": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "perf_artifacts": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "extensions": {"type": "object"}
+      }
+    },
+    "metric": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "run_id", "region_id", "name", "value", "unit", "scope", "method", "quality", "evidence_ids"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "run_id": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+        "region_id": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+        "name": {"$ref": "#/$defs/text"}, "value": {"type": "number"}, "unit": {"$ref": "#/$defs/text"},
+        "scope": {"$ref": "#/$defs/text"}, "method": {"$ref": "#/$defs/text"}, "quality": {"enum": ["measured", "estimated"]},
+        "evidence_ids": {"$ref": "#/$defs/ids"}, "extensions": {"type": "object"}
+      }
+    },
+    "experiment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "change", "baseline_run_ids", "candidate_run_ids", "correctness", "outcome", "evidence_ids"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "change": {"$ref": "#/$defs/text"}, "baseline_run_ids": {"$ref": "#/$defs/ids"},
+        "candidate_run_ids": {"$ref": "#/$defs/ids"}, "correctness": {"$ref": "#/$defs/correctness"},
+        "outcome": {"enum": ["planned", "improved", "no_gain", "regressed", "inconclusive"]},
+        "user_decision": {"enum": ["pending", "accepted", "rejected"]},
+        "evidence_ids": {"$ref": "#/$defs/ids"},
+        "perf_profile_refs": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
+        "optimization_files": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
+        "notes": {"type": "string"}, "extensions": {"type": "object"}
+      }
+    },
+    "gap": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "stage", "description", "impact", "next_action"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "stage": {"$ref": "#/$defs/text"}, "description": {"$ref": "#/$defs/text"},
+        "impact": {"$ref": "#/$defs/text"}, "next_action": {"$ref": "#/$defs/text"}, "extensions": {"type": "object"}
+      }
+    },
+    "visualCanvas": {
+      "type": "object", "additionalProperties": false,
+      "required": ["image_path", "hotspots"],
+      "properties": {
+        "image_path": {"$ref": "#/$defs/text"},
+        "caption": {"type": "string"},
+        "hotspots": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "label", "target_id", "x", "y", "w", "h"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "label": {"$ref": "#/$defs/text"},
+              "target_id": {"$ref": "#/$defs/id"},
+              "x": {"type": "number", "minimum": 0, "maximum": 1},
+              "y": {"type": "number", "minimum": 0, "maximum": 1},
+              "w": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+              "h": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+            }
+          }
+        },
+        "extensions": {"type": "object"}
+      }
+    }
+  }
+}

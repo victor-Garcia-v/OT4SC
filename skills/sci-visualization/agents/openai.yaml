@@ -1,0 +1,4 @@
+interface:
+  display_name: "分析图与源码联动"
+  short_description: "将科学计算分析转为可追溯的算法图、执行图、数据流与源码联动"
+  default_prompt: "使用 $sci-visualization 完成此科学计算项目中对应功能的分析，并保留证据和待确认项。"

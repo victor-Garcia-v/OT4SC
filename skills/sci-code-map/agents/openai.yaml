@@ -1,0 +1,4 @@
+interface:
+  display_name: "算法与代码映射"
+  short_description: "定位科学计算关键源码，建立算法步骤、代码结构和源码位置关联"
+  default_prompt: "使用 $sci-code-map 完成此科学计算项目中对应功能的分析，并保留证据和待确认项。"
