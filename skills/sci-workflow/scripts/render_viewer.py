@@ -341,6 +341,23 @@ function statusTagClass(s){
 }
 function button(parent,label,action,cls='item'){const b=append(parent,'button',label,cls);b.onclick=action;return b;}
 function truncate(text,limit){return text.length>limit?text.slice(0,limit-1)+'…':text;}
+function measureTextPx(text,asciiPx=7.2){
+ let w=0;
+ for(const ch of String(text||''))w+=ch.charCodeAt(0)>255?asciiPx*1.92:asciiPx;
+ return Math.ceil(w);
+}
+function wrapSvgLines(text,maxPx,asciiPx=7.0){
+ const s=String(text||'');
+ if(!s)return [''];
+ const lines=[];let cur='',w=0;
+ for(const ch of s){
+  const cw=ch.charCodeAt(0)>255?asciiPx*1.92:asciiPx;
+  if(cur&&w+cw>maxPx){lines.push(cur);cur=ch;w=cw;}
+  else{cur+=ch;w+=cw;}
+ }
+ if(cur)lines.push(cur);
+ return lines;
+}
 function svgEl(tag,attrs){const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);return el;}
 
 const NAV_ITEMS=[
@@ -364,7 +381,14 @@ function buildSidebar(){
  const nav=$('sidebar');nav.replaceChildren();
  NAV_ITEMS.forEach(([key,label])=>{
   const btn=append(nav,'button',label,`nav-btn${currentPage===key?' active':''}`);
-  btn.onclick=()=>{currentPage=key;document.querySelectorAll('.view-page').forEach(p=>p.classList.remove('active'));$(`page-${key}`).classList.add('active');buildSidebar();};
+  btn.onclick=()=>{
+   currentPage=key;
+   document.querySelectorAll('.view-page').forEach(p=>p.classList.remove('active'));
+   $(`page-${key}`).classList.add('active');
+   buildSidebar();
+   if(key==='versions')renderVersions();
+   if(key==='dual')refreshGraph();
+  };
  });
 }
 function populateGlobalSelectors(){
@@ -666,23 +690,48 @@ function edgeStyle(edge){
 function draw(items){
  const host=$('graph');host.replaceChildren();if(!items.length){append(host,'p','当前视图没有节点。','muted');return;}
  if(items.length>60){append(host,'p','节点较多（>60），请使用下方可点击列表或筛选。','muted');return;}
- const height=items.length*56+24,svg=svgEl('svg',{viewBox:`0 0 640 ${height}`});host.append(svg);
- const positions=new Map(items.map((x,i)=>[x.id,{x:24,y:16+i*56}]));
+ const svg=svgEl('svg',{});host.append(svg);
  const defs=svgEl('defs',{}),marker=svgEl('marker',{id:'arrow',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:5,markerHeight:5,orient:'auto-start-reverse'});
  marker.append(svgEl('path',{d:'M 0 0 L 10 5 L 0 10 z',fill:'#506b85'}));defs.append(marker);svg.append(defs);
- let ei=0;
+ const positions=new Map();
+ let curY=16, maxBoxRight=460;
+ const nodeEls=[];
+ for(const item of items){
+  const kind=item.kind||'data';
+  const fullLabel=`${kind} · ${item.label} · ${item.status}`;
+  const lines=wrapSvgLines(fullLabel,460,6.8);
+  const boxH=Math.max(36,16+lines.length*18);
+  const estW=Math.max(240,Math.max(...lines.map(l=>measureTextPx(l,7.2)))+26);
+  const g=svgEl('g',{});
+  const rect=svgEl('rect',{x:24,y:curY,width:estW,height:boxH,rx:kind==='data'?14:6,class:`node-${kind}`});
+  g.append(rect);
+  const ttl=svgEl('title',{});ttl.textContent=fullLabel;g.append(ttl);
+  const textEls=[];
+  lines.forEach((ln,li)=>{
+   const t=svgEl('text',{x:36,y:curY+22+li*18});t.textContent=ln;g.append(t);textEls.push(t);
+  });
+  g.onclick=()=>show(item);svg.append(g);
+  // Adaptive border width using live browser getBBox when visible
+  let liveW=estW;
+  try{
+   const maxBBox=Math.max(...textEls.map(el=>el.getBBox().width||0));
+   if(maxBBox>0)liveW=Math.max(220,Math.ceil(maxBBox)+28);
+  }catch(_){}
+  rect.setAttribute('width',String(liveW));
+  positions.set(item.id,{x:24,y:curY,w:liveW,h:boxH});
+  maxBoxRight=Math.max(maxBoxRight,24+liveW);
+  nodeEls.push(g);
+  curY+=boxH+18;
+ }
+ let ei=0, maxCurveX=maxBoxRight+40;
  for(const edge of a.edges||[]){
   const p=positions.get(edge.from),q=positions.get(edge.to);if(!p||!q)continue;
-  const st=edgeStyle(edge),ctrlX=480+(ei%6)*24;ei++;
-  const path=svgEl('path',{d:`M 444 ${p.y+18} C ${ctrlX} ${p.y+18} ${ctrlX} ${q.y+18} 444 ${q.y+18}`,fill:'none',stroke:st.stroke,'stroke-width':st.width,'stroke-dasharray':st.dash,'marker-end':'url(#arrow)'});
-  path.style.cursor='pointer';path.onclick=()=>show(edge);svg.append(path);
+  const st=edgeStyle(edge),ctrlX=maxBoxRight+36+(ei%6)*22;ei++;
+  maxCurveX=Math.max(maxCurveX,ctrlX+16);
+  const path=svgEl('path',{d:`M ${p.x+p.w} ${p.y+p.h/2} C ${ctrlX} ${p.y+p.h/2} ${ctrlX} ${q.y+q.h/2} ${q.x+q.w} ${q.y+q.h/2}`,fill:'none',stroke:st.stroke,'stroke-width':st.width,'stroke-dasharray':st.dash,'marker-end':'url(#arrow)'});
+  path.style.cursor='pointer';path.onclick=()=>show(edge);svg.insertBefore(path,nodeEls[0]||null);
  }
- for(const item of items){
-  const p=positions.get(item.id),kind=item.kind||'data',g=svgEl('g',{});
-  g.append(svgEl('rect',{x:p.x,y:p.y,width:420,height:34,rx:kind==='data'?14:5,class:`node-${kind}`}));
-  const t=svgEl('text',{x:p.x+10,y:p.y+21});t.textContent=`${kind} · ${truncate(item.label,26)} · ${item.status}`;
-  g.append(t);g.onclick=()=>show(item);svg.append(g);
- }
+ svg.setAttribute('viewBox',`0 0 ${Math.max(640,maxCurveX)} ${curY+12}`);
 }
 function refreshGraph(){
  const filter=$('filter').value;const items=entities.filter(x=>filter==='all'||(x.kind||'data')===filter);
@@ -812,7 +861,9 @@ function renderPerfDashboard(){
   svg.append(svgEl('polyline',{points:`55,${y0} ${rx},${py} 530,${py}`,fill:'none',stroke:'#136c7e','stroke-width':'2.5'}));
   const ax=xOf(rf.app_arithmetic_intensity), ay=yOf(rf.app_gflops);
   svg.append(svgEl('circle',{cx:ax,cy:ay,r:6,fill:'#d9534f'}));
-  const pt=svgEl('text',{x:Math.min(ax+10,360),y:Math.max(ay-8,28)});pt.textContent=`实测点 (I=${rf.app_arithmetic_intensity}, P=${rf.app_gflops} GF/s)`;svg.append(pt);
+  const alignRight=ax>320;
+  const pt=svgEl('text',{x:alignRight?ax-10:ax+10,y:Math.max(ay-8,28),'text-anchor':alignRight?'end':'start'});
+  pt.textContent=`实测点 (I=${rf.app_arithmetic_intensity}, P=${rf.app_gflops} GF/s)`;svg.append(pt);
  }
  const bHost=$('bottleneck-section');bHost.replaceChildren();
  if((a.bottlenecks||[]).length){
@@ -896,25 +947,53 @@ function renderVersions(){
  const vers=BOOT.analysis.versions||[];
  if(!vers.length){append(host,'p','尚无版本快照记录。','muted');}
  else{
-  // SVG Evolution Tree (Task 15.01)
+  // SVG Evolution Tree (Task 15.01) — Adaptive auto-fit border width & height (zero truncation, zero overflow)
   append(host,'h3','版本演化树（点击节点查看详情，顶部切换全局版本）');
-  const h=Math.max(120,vers.length*64+24), svg=svgEl('svg',{viewBox:`0 0 640 ${h}`});host.append(svg);
+  const svg=svgEl('svg',{});host.append(svg);
   const depthOf=(v,seen=new Set())=>!v.parent_version_id||seen.has(v.id)?0:1+depthOf(vers.find(x=>x.id===v.parent_version_id)||{id:''},new Set([...seen,v.id]));
   const pos=new Map();
-  vers.forEach((v,i)=>{const d=depthOf(v);pos.set(v.id,{x:24+Math.min(d,4)*60,y:16+i*62});});
+  let curY=16, maxRight=640;
+  const cardGroups=[];
+  vers.forEach(v=>{
+   const d=depthOf(v);
+   const x=20+Math.min(d,4)*44;
+   const line1=`${v.id} [${v.role}] · ${v.user_decision||'pending'}`;
+   const descLines=wrapSvgLines(v.description||'无附加说明',480,6.6);
+   const cardH=Math.max(54,32+descLines.length*18);
+   const estW=Math.max(240,measureTextPx(line1,7.5),...descLines.map(l=>measureTextPx(l,6.9)))+28;
+   const fill=v.role==='native'?'#eef6ec':v.role==='optimized'?'#e3f5e8':v.user_decision==='rejected'?'#fdecea':'#e8f2fb';
+   const g=svgEl('g',{});
+   const rect=svgEl('rect',{x,y:curY,width:estW,height:cardH,rx:7,fill,stroke:'#2d6ca2','stroke-width':'1.5'});
+   g.append(rect);
+   const ttl=svgEl('title',{});ttl.textContent=`${line1}\n${v.description||''}`;g.append(ttl);
+   const t1=svgEl('text',{x:x+14,y:curY+22,'font-weight':'600',fill:'#122b44'});
+   t1.textContent=line1;g.append(t1);
+   const tEls=[t1];
+   descLines.forEach((ln,li)=>{
+    const t2=svgEl('text',{x:x+14,y:curY+42+li*18,fill:'#486075','font-size':'11.5'});
+    t2.textContent=ln;g.append(t2);tEls.push(t2);
+   });
+   g.onclick=()=>show(v);svg.append(g);
+   // Measure actual rendered text via getBBox() when visible so border hugs content seamlessly
+   let liveW=estW;
+   try{
+    const maxBBox=Math.max(...tEls.map(el=>el.getBBox().width||0));
+    if(maxBBox>0)liveW=Math.max(220,Math.ceil(maxBBox)+30);
+   }catch(_){}
+   rect.setAttribute('width',String(liveW));
+   pos.set(v.id,{x,y:curY,w:liveW,h:cardH});
+   maxRight=Math.max(maxRight,x+liveW+24);
+   cardGroups.push(g);
+   curY+=cardH+18;
+  });
   vers.forEach(v=>{
    if(v.parent_version_id&&pos.has(v.parent_version_id)){
     const p=pos.get(v.parent_version_id),q=pos.get(v.id);
-    svg.append(svgEl('path',{d:`M ${p.x+20} ${p.y+40} L ${p.x+20} ${q.y+20} L ${q.x} ${q.y+20}`,fill:'none',stroke:'#4b6584','stroke-width':'2'}));
+    const path=svgEl('path',{d:`M ${p.x+20} ${p.y+p.h} L ${p.x+20} ${q.y+q.h/2} L ${q.x} ${q.y+q.h/2}`,fill:'none',stroke:'#4b6584','stroke-width':'2'});
+    svg.insertBefore(path,cardGroups[0]||null);
    }
   });
-  vers.forEach(v=>{
-   const p=pos.get(v.id), g=svgEl('g',{});
-   const fill=v.role==='native'?'#eef6ec':v.role==='optimized'?'#e3f5e8':v.user_decision==='rejected'?'#fdecea':'#e8f2fb';
-   g.append(svgEl('rect',{x:p.x,y:p.y,width:380,height:40,rx:6,fill,stroke:'#2d6ca2'}));
-   const t=svgEl('text',{x:p.x+10,y:p.y+24});t.textContent=`${v.id} [${v.role}] · ${v.user_decision||'pending'} · ${truncate(v.description||'',22)}`;
-   g.append(t);g.onclick=()=>show(v);svg.append(g);
-  });
+  svg.setAttribute('viewBox',`0 0 ${maxRight} ${Math.max(120,curY+10)}`);
   // Any-two-version comparison UI (Task 15.05)
   if(vers.length>=2){
    append(host,'h3','任意两版本对比（五维对照）');

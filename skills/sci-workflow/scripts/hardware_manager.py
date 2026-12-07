@@ -57,46 +57,85 @@ def _run_cmd(argv, timeout=8):
         return None, str(exc)
 
 
+def _wrap_svg_lines(text, max_units):
+    lines = []
+    cur = []
+    units = 0.0
+    for ch in str(text or ""):
+        u = 2.0 if ord(ch) > 255 else 1.0
+        if cur and units + u > max_units:
+            lines.append("".join(cur))
+            cur = [ch]
+            units = u
+        else:
+            cur.append(ch)
+            units += u
+    if cur:
+        lines.append("".join(cur))
+    return lines or [""]
+
+
 def generate_hardware_diagram_svg(output_path, target_platform, research_items):
-    """Generate an attributed SVG hardware architecture & memory hierarchy diagram (Task 05.10)."""
+    """Generate an adaptive-border SVG hardware architecture & memory hierarchy diagram (Task 05.10)."""
     plat_name = (target_platform or {}).get("name") or "目标计算平台"
     cpu_items = [x for x in research_items if x.get("component") == "cpu"]
     gpu_items = [x for x in research_items if x.get("component") in ("gpu", "npu")]
     mem_items = [x for x in research_items if x.get("component") in ("memory", "cache")]
     net_items = [x for x in research_items if x.get("component") == "interconnect"]
 
-    def _brief(items, fallback):
+    def _brief_lines(items, fallback, max_units):
         vals = []
         for it in items[:3]:
             v = "未查证" if it.get("value") is None else f"{it['value']}{(' ' + it['unit']) if it.get('unit') else ''}"
             vals.append(f"{it['name']}: {v}")
-        return " | ".join(vals) if vals else fallback
+        return _wrap_svg_lines(" | ".join(vals) if vals else fallback, max_units)
 
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 410" width="820" height="410">
+    cpu_lines = _brief_lines(cpu_items, "CPU 规格：未查证", 44)
+    gpu_lines = _brief_lines(gpu_items, "加速器规格：未查证或无", 44)
+    mem_lines = _brief_lines(mem_items, "内存与带宽规格：未查证", 98)
+    net_lines = _brief_lines(net_items, "互连拓扑与带宽：未查证", 98)
+
+    top_h = max(120, 88 + max(len(cpu_lines), len(gpu_lines)) * 18)
+    sub_y = 54 + top_h - 46
+    mem_y = 54 + top_h + 36
+    mem_h = max(68, 44 + len(mem_lines) * 18)
+    net_y = mem_y + mem_h + 26
+    net_h = max(64, 44 + len(net_lines) * 18)
+    total_h = net_y + net_h + 44
+
+    def _render_lines(lines, x, start_y):
+        return "\n".join(
+            f'<text x="{x}" y="{start_y + i * 18}" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="12" fill="#334e68">{escape(ln)}</text>'
+            for i, ln in enumerate(lines)
+        )
+
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 {total_h}" width="820" height="{total_h}">
 <rect width="100%" height="100%" fill="#fafcfe" rx="10"/>
 <text x="410" y="30" text-anchor="middle" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="18" font-weight="700" fill="#132d46">{escape(plat_name)} · 硬件架构与数据路径示意图</text>
-<defs><marker id="hw-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#4b6584"/></marker></defs>
-<rect x="40" y="54" width="340" height="120" rx="8" fill="#e8f2fb" stroke="#2d6ca2" stroke-width="2"/>
+<defs>
+<marker id="hw-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#4b6584"/></marker>
+</defs>
+<rect x="40" y="54" width="340" height="{top_h}" rx="8" fill="#e8f2fb" stroke="#2d6ca2" stroke-width="2"/>
 <text x="58" y="80" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#132d46">CPU 计算核心 &amp; 向量/缓存层次</text>
-<text x="58" y="106" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="12" fill="#334e68">{escape(_brief(cpu_items, "CPU 规格：未查证")[:54])}</text>
-<rect x="58" y="122" width="304" height="36" rx="5" fill="#fff" stroke="#8fb3d4"/>
-<text x="72" y="145" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="12" fill="#203042">L1 / L2 / LLC 缓存层次 → 向量单元 (SIMD/Matrix)</text>
-<rect x="440" y="54" width="340" height="120" rx="8" fill="#f3effa" stroke="#6b5ca5" stroke-width="2"/>
+{_render_lines(cpu_lines, 58, 104)}
+<rect x="58" y="{sub_y}" width="304" height="34" rx="5" fill="#fff" stroke="#8fb3d4"/>
+<text x="72" y="{sub_y + 21}" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="12" fill="#203042">L1 / L2 / LLC 缓存层次 → 向量单元 (SIMD/Matrix)</text>
+<rect x="440" y="54" width="340" height="{top_h}" rx="8" fill="#f3effa" stroke="#6b5ca5" stroke-width="2"/>
 <text x="458" y="80" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#132d46">GPU / NPU 加速器 &amp; 专用单元</text>
-<text x="458" y="106" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="12" fill="#334e68">{escape(_brief(gpu_items, "加速器规格：未查证或无")[:54])}</text>
-<rect x="458" y="122" width="304" height="36" rx="5" fill="#fff" stroke="#b6a6d8"/>
-<text x="472" y="145" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="12" fill="#203042">SM/Compute Units · Tensor/Matrix · HBM/GDDR</text>
-<line x1="380" y1="114" x2="440" y2="114" stroke="#4b6584" stroke-width="2" marker-start="url(#hw-arr)" marker-end="url(#hw-arr)"/>
-<rect x="40" y="210" width="740" height="68" rx="8" fill="#eef6ec" stroke="#4f8a5b" stroke-width="2"/>
-<text x="58" y="236" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#132d46">主存 / NUMA / HBM 内存子系统</text>
-<text x="58" y="260" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="12" fill="#334e68">{escape(_brief(mem_items, "内存与带宽规格：未查证")[:100])}</text>
-<line x1="210" y1="174" x2="210" y2="210" stroke="#4b6584" stroke-width="2" marker-start="url(#hw-arr)" marker-end="url(#hw-arr)"/>
-<line x1="610" y1="174" x2="610" y2="210" stroke="#4b6584" stroke-width="2" marker-start="url(#hw-arr)" marker-end="url(#hw-arr)"/>
-<rect x="40" y="302" width="740" height="64" rx="8" fill="#fff4e5" stroke="#c47a27" stroke-width="2"/>
-<text x="58" y="328" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#132d46">互连与集群网络 (PCIe / NVLink / InfiniBand / RoCE)</text>
-<text x="58" y="352" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="12" fill="#334e68">{escape(_brief(net_items, "互连拓扑与带宽：未查证")[:100])}</text>
-<line x1="410" y1="278" x2="410" y2="302" stroke="#4b6584" stroke-width="2" marker-start="url(#hw-arr)" marker-end="url(#hw-arr)"/>
-<text x="410" y="392" text-anchor="middle" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="11" fill="#627d98">基于硬件资料生成的架构原理示意图（官方资料与实测数据独立存储，未查证项已标注）</text>
+{_render_lines(gpu_lines, 458, 104)}
+<rect x="458" y="{sub_y}" width="304" height="34" rx="5" fill="#fff" stroke="#b6a6d8"/>
+<text x="472" y="{sub_y + 21}" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="12" fill="#203042">SM/Compute Units · Tensor/Matrix · HBM/GDDR</text>
+<line x1="380" y1="{54 + top_h // 2}" x2="440" y2="{54 + top_h // 2}" stroke="#4b6584" stroke-width="2" marker-start="url(#hw-arr)" marker-end="url(#hw-arr)"/>
+<rect x="40" y="{mem_y}" width="740" height="{mem_h}" rx="8" fill="#eef6ec" stroke="#4f8a5b" stroke-width="2"/>
+<text x="58" y="{mem_y + 26}" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#132d46">主存 / NUMA / HBM 内存子系统</text>
+{_render_lines(mem_lines, 58, mem_y + 50)}
+<line x1="210" y1="{54 + top_h}" x2="210" y2="{mem_y}" stroke="#4b6584" stroke-width="2" marker-start="url(#hw-arr)" marker-end="url(#hw-arr)"/>
+<line x1="610" y1="{54 + top_h}" x2="610" y2="{mem_y}" stroke="#4b6584" stroke-width="2" marker-start="url(#hw-arr)" marker-end="url(#hw-arr)"/>
+<rect x="40" y="{net_y}" width="740" height="{net_h}" rx="8" fill="#fff4e5" stroke="#c47a27" stroke-width="2"/>
+<text x="58" y="{net_y + 26}" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#132d46">互连与集群网络 (PCIe / NVLink / InfiniBand / RoCE)</text>
+{_render_lines(net_lines, 58, net_y + 50)}
+<line x1="410" y1="{mem_y + mem_h}" x2="410" y2="{net_y}" stroke="#4b6584" stroke-width="2" marker-start="url(#hw-arr)" marker-end="url(#hw-arr)"/>
+<text x="410" y="{total_h - 14}" text-anchor="middle" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="11" fill="#627d98">基于硬件资料生成的架构原理示意图（官方资料与实测数据独立存储，未查证项已标注）</text>
 </svg>
 '''
     return _atomic_write_text(output_path, svg)

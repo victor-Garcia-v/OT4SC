@@ -27,8 +27,26 @@ def _atomic_write_text(path, content):
     return target
 
 
+def _wrap_svg_lines(text, max_units):
+    lines = []
+    cur = []
+    units = 0.0
+    for ch in str(text or ""):
+        u = 2.0 if ord(ch) > 255 else 1.0
+        if cur and units + u > max_units:
+            lines.append("".join(cur))
+            cur = [ch]
+            units = u
+        else:
+            cur.append(ch)
+            units += u
+    if cur:
+        lines.append("".join(cur))
+    return lines or [""]
+
+
 def generate_schematic_svg(output_path, title, layers, attribution="原理示意图（基于模型结构自动生成，非实验实拍图）"):
-    """Generate a clean, clearly attributed SVG schematic diagram illustrating multi-layer scientific concepts."""
+    """Generate a clean, adaptive-height SVG schematic diagram illustrating multi-layer scientific concepts."""
     boxes = layers or [
         ("现实问题", "程序模拟的现实场景与目标"),
         ("物理模型", "核心物理现象、物理量与相互作用"),
@@ -36,11 +54,19 @@ def generate_schematic_svg(output_path, title, layers, attribution="原理示意
         ("数值计算", "离散求解与性能优化目标"),
     ]
     width = 760
-    box_h = 68
+    box_w = width - 120
     gap = 24
     top = 56
-    height = top + len(boxes) * (box_h + gap) + 38
     colors = [("#e8f4fd", "#2d6ca2"), ("#eef6ec", "#4f8a5b"), ("#f3effa", "#7859a8"), ("#fff4e5", "#c47a27")]
+
+    laid_out = []
+    cur_y = top
+    for idx, (heading, detail) in enumerate(boxes):
+        d_lines = _wrap_svg_lines(detail, 76)
+        box_h = max(68, 42 + len(d_lines) * 20)
+        laid_out.append((idx, cur_y, box_h, heading, d_lines))
+        cur_y += box_h + gap
+    height = cur_y + 24
 
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
@@ -49,13 +75,13 @@ def generate_schematic_svg(output_path, title, layers, attribution="原理示意
         '<defs><marker id="bg-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">',
         '<path d="M 0 0 L 10 5 L 0 10 z" fill="#4b6584"/></marker></defs>',
     ]
-    for idx, (heading, detail) in enumerate(boxes):
-        y = top + idx * (box_h + gap)
+    for idx, y, box_h, heading, d_lines in laid_out:
         fill, stroke = colors[idx % len(colors)]
-        parts.append(f'<rect x="60" y="{y}" width="{width - 120}" height="{box_h}" rx="8" fill="{fill}" stroke="{stroke}" stroke-width="2"/>')
+        parts.append(f'<rect x="60" y="{y}" width="{box_w}" height="{box_h}" rx="8" fill="{fill}" stroke="{stroke}" stroke-width="2"/>')
         parts.append(f'<text x="82" y="{y + 26}" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="15" font-weight="700" fill="#132d46">{escape(heading)}</text>')
-        parts.append(f'<text x="82" y="{y + 50}" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="13" fill="#334e68">{escape(detail[:78])}</text>')
-        if idx < len(boxes) - 1:
+        for li, ln in enumerate(d_lines):
+            parts.append(f'<text x="82" y="{y + 48 + li * 20}" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="13" fill="#334e68">{escape(ln)}</text>')
+        if idx < len(laid_out) - 1:
             ay1 = y + box_h
             ay2 = y + box_h + gap - 4
             parts.append(f'<line x1="{width // 2}" y1="{ay1}" x2="{width // 2}" y2="{ay2}" stroke="#4b6584" stroke-width="2" marker-end="url(#bg-arrow)"/>')
