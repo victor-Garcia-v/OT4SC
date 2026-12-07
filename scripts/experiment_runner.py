@@ -283,10 +283,11 @@ def decide_experiment(workspace, experiment_id, decision, notes=""):
             if not any(v["id"] == opt_ver_id for v in data["versions"]) and cand_ver.get("snapshot_dir"):
                 atomic_write_json(analysis_path, data)
                 promoted = create_snapshot(
-                    workspace, opt_ver_id, "optimized", Path(cand_ver["snapshot_dir"]) / "source",
+                    workspace, opt_ver_id, "optimized", None,
                     parent_version_id=cand_ver["id"],
                     description=f"用户正式接受的优化版本（来自实验 {experiment_id}）",
                     user_decision="accepted",
+                    from_version_id=cand_ver["id"],
                 )
                 data = load_analysis(analysis_path)
                 exp = next(e for e in data["experiments"] if e["id"] == experiment_id)

@@ -200,7 +200,7 @@ def parse_likwid(text):
         elif "memory bandwidth" in low and "mbytes/s" in low:
             records.append({"name": "memory_bandwidth", "value": round(val / 1000.0, 4), "unit": "GB/s", "category": "bandwidth", "tier": "tier2", "scope": label})
         elif "memory data volume" in low and "gbytes" in low:
-            records.append({"name": "dram_bytes", "value": round(val * 1e9, 2), "unit": "B", "category": "bandwidth", "tier": "tier2", "scope": label})
+            records.append({"name": "dram_bytes", "value": round(val * 1e9, 2), "unit": "B", "category": "bandwidth", "tier": "tier2", "scope": label, "traffic_kind": "hardware"})
         elif "cpi" == low:
             records.append({"name": "CPI", "value": val, "unit": "cycle/insn", "category": "hw_event", "tier": "tier2", "scope": label})
         elif "operational intensity" in low:
@@ -245,7 +245,7 @@ def parse_nsys_stats(text):
     if mem_ns > 0:
         records.append({"name": "data_transfer_time", "value": round(mem_ns / 1e9, 6), "unit": "s", "category": "data_transfer", "tier": "tier1", "scope": "nsys GPU memcpy/memset sum"})
     if mem_bytes > 0:
-        records.append({"name": "device_transfer_bytes", "value": round(mem_bytes, 2), "unit": "B", "category": "data_transfer", "tier": "tier1", "scope": "nsys GPU memcpy volume"})
+        records.append({"name": "device_transfer_bytes", "value": round(mem_bytes, 2), "unit": "B", "category": "data_transfer", "tier": "tier1", "scope": "nsys GPU memcpy volume", "traffic_kind": "instrumented"})
     return records
 
 
@@ -267,14 +267,21 @@ def parse_ncu_csv(text):
         except ValueError:
             continue
         cat = "cache" if "hit_rate" in m_name else ("bandwidth" if "dram" in m_name else "full_probe")
-        records.append({
+        rec = {
             "name": _slug(m_name),
             "value": val,
             "unit": m_unit,
             "category": cat,
             "tier": "tier3",
             "scope": f"ncu kernel {kernel[:48]}",
-        })
+        }
+        if "dram__bytes" in m_name.lower() or "dram_bytes" in m_name.lower():
+            unit_low = m_unit.lower()
+            mult = {"byte": 1.0, "bytes": 1.0, "b": 1.0, "kbyte": 1e3, "kb": 1e3, "mbyte": 1e6, "mb": 1e6, "gbyte": 1e9, "gb": 1e9}.get(unit_low, 1.0)
+            rec["value"] = round(val * mult, 2)
+            rec["unit"] = "B"
+            rec["traffic_kind"] = "hardware"
+        records.append(rec)
     return records
 
 
@@ -297,7 +304,7 @@ def parse_mpip(text):
         val = _parse_number(mb.group(1))
         unit = (mb.group(2) or "bytes").lower()
         mult = {"bytes": 1.0, "kb": 1e3, "mb": 1e6, "gb": 1e9}.get(unit, 1.0)
-        records.append({"name": "mpi_comm_bytes", "value": round(val * mult, 2), "unit": "B", "category": "communication", "tier": "tier1", "scope": "mpiP aggregate message bytes"})
+        records.append({"name": "mpi_comm_bytes", "value": round(val * mult, 2), "unit": "B", "category": "communication", "tier": "tier1", "scope": "mpiP aggregate message bytes", "traffic_kind": "instrumented"})
     return records
 
 
@@ -459,6 +466,7 @@ def ingest_perf(workspace, run_id, input_file, tier="tier2", fmt="auto",
                 "perf_category": category,
                 "tool": tool_name,
                 "artifact": rel_artifact,
+                **({"traffic_kind": rec["traffic_kind"]} if rec.get("traffic_kind") else {}),
             },
         })
 
@@ -473,21 +481,39 @@ def ingest_perf(workspace, run_id, input_file, tier="tier2", fmt="auto",
         perf_list.append(rel_artifact)
     target_run["perf_artifacts"] = perf_list
 
-    # Bind real measured byte traffic to target data_object (Task 10.11)
+    # P0-3 strict traffic separation:
+    # - Hardware counter DRAM/HBM traffic (likwid dram_bytes, ncu dram__bytes, PMU) -> measured_traffic_bytes
+    # - Software/API transfer traffic (nsys memcpy, mpiP message volume) -> instrumented_bytes
     if bind_data_object:
         dobj = next((d for d in merged.get("data_objects", []) if d["id"] == bind_data_object), None)
         if dobj is None:
             raise ValueError(f"data_object not found for traffic binding: {bind_data_object}")
-        byte_metrics = [
-            m["value"] for m in new_metrics
-            if m.get("quality") == "measured" and m.get("value") is not None
-            and (m.get("unit") == "B" or "bytes" in m["name"].lower())
-        ]
-        if byte_metrics:
-            dobj["measured_traffic_bytes"] = float(sum(byte_metrics))
+        hw_byte_metrics = []
+        inst_byte_metrics = []
+        for m in new_metrics:
+            if m.get("quality") != "measured" or m.get("value") is None:
+                continue
+            if not (m.get("unit") == "B" or "bytes" in m["name"].lower()):
+                continue
+            tkind = (m.get("extensions") or {}).get("traffic_kind")
+            lname = m["name"].lower()
+            if tkind == "hardware" or lname in ("dram_bytes", "memory_bytes", "hbm_bytes", "dram_traffic_bytes") or "dram__bytes" in lname:
+                hw_byte_metrics.append(m["value"])
+            elif tkind == "instrumented" or lname in ("device_transfer_bytes", "mpi_comm_bytes", "instrumented_bytes"):
+                inst_byte_metrics.append(m["value"])
+            elif detected_fmt in ("likwid", "ncu", "perf-stat"):
+                hw_byte_metrics.append(m["value"])
+            else:
+                inst_byte_metrics.append(m["value"])
+
+        if hw_byte_metrics:
+            dobj["measured_traffic_bytes"] = float(sum(hw_byte_metrics))
             dobj["measured_traffic_status"] = "measured"
-            if ev_id not in dobj.setdefault("evidence_ids", []):
-                dobj["evidence_ids"].append(ev_id)
+        if inst_byte_metrics:
+            dobj["instrumented_bytes"] = float(sum(inst_byte_metrics))
+            dobj["instrumented_bytes_status"] = "measured"
+        if (hw_byte_metrics or inst_byte_metrics) and ev_id not in dobj.setdefault("evidence_ids", []):
+            dobj["evidence_ids"].append(ev_id)
 
     errors = validate(merged)
     if errors:

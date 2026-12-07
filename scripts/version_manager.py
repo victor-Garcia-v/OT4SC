@@ -6,7 +6,9 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
+import tempfile
 
 from analysis_io import atomic_write_json, decode_source_bytes, load_analysis
 from merge_analysis import merge_analysis
@@ -14,6 +16,31 @@ from project_config import assert_safe_write_target, load_project_config
 from validate_analysis import validate
 
 SKIP_COPY_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", "build", "analysis", "versions", "dist", "work", "OT4SC"}
+READONLY_FILE_MODE = stat.S_IREAD | stat.S_IRGRP | stat.S_IROTH
+WRITABLE_FILE_MODE = stat.S_IREAD | stat.S_IWRITE | stat.S_IRGRP | stat.S_IROTH
+
+
+def _set_readonly(path):
+    """Apply OS-level read-only permissions (0o444) to protect immutable objects and snapshots."""
+    try:
+        os.chmod(path, READONLY_FILE_MODE)
+    except OSError:
+        pass
+
+
+def _is_readonly(path):
+    """Return True when the file does not have user write permission."""
+    try:
+        return not bool(Path(path).stat().st_mode & stat.S_IWRITE)
+    except OSError:
+        return False
+
+
+def _lock_snapshot_tree_readonly(snap_dir):
+    """Lock all files inside a completed version snapshot read-only (0o444)."""
+    for entry in sorted(Path(snap_dir).rglob("*")):
+        if entry.is_file():
+            _set_readonly(entry)
 
 
 def _now_iso():
@@ -51,16 +78,38 @@ def _objects_root(vroot):
 
 
 def _store_object(objects_root, raw_bytes, digest):
+    """Store an immutable, OS-read-only (0o444) content-addressed object blob and verify existing blobs."""
     blob = Path(objects_root) / digest[:2] / digest
-    if not blob.is_file():
-        blob.parent.mkdir(parents=True, exist_ok=True)
-        blob.write_bytes(raw_bytes)
+    if blob.is_file():
+        actual = hashlib.sha256(blob.read_bytes()).hexdigest()
+        if actual != digest:
+            raise ValueError(
+                f"Corrupted shared object detected in object store: {blob} (expected {digest}, got {actual})"
+            )
+        _set_readonly(blob)
+        return blob
+    blob.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".obj-", suffix=".tmp", dir=blob.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw_bytes)
+        _set_readonly(tmp_path)
+        os.replace(tmp_path, blob)
+        _set_readonly(blob)
+    except Exception:
+        try:
+            os.chmod(tmp_path, WRITABLE_FILE_MODE)
+        except OSError:
+            pass
+        tmp_path.unlink(missing_ok=True)
+        raise
     return blob
 
 
-def _snapshot_tree(src_dir, dst_dir, objects_root=None, hardlink_dedup=False):
-    src_dir, dst_dir = Path(src_dir).resolve(), Path(dst_dir).resolve()
-    dst_dir.mkdir(parents=True, exist_ok=True)
+def _archive_tree_to_objects(src_dir, objects_root):
+    """Archive all source files into the read-only content-addressed object store without creating writable hardlinks."""
+    src_dir = Path(src_dir).resolve()
     file_hashes = {}
     for entry in sorted(src_dir.rglob("*")):
         if not entry.is_file() or entry.is_symlink():
@@ -68,31 +117,59 @@ def _snapshot_tree(src_dir, dst_dir, objects_root=None, hardlink_dedup=False):
         rel = entry.relative_to(src_dir)
         if any(part in SKIP_COPY_DIRS for part in rel.parts):
             continue
-        target = dst_dir / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
         raw = entry.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
-        if objects_root is not None:
-            blob = _store_object(objects_root, raw, digest)
-            if hardlink_dedup:
-                try:
-                    if target.exists():
-                        target.unlink()
-                    os.link(blob, target)
-                except OSError:
-                    target.write_bytes(raw)
-            else:
-                target.write_bytes(raw)
-        else:
-            target.write_bytes(raw)
+        _store_object(objects_root, raw, digest)
         file_hashes[rel.as_posix()] = digest
     return file_hashes
 
 
-def _compute_dir_diff(dir_a, dir_b):
-    dir_a, dir_b = Path(dir_a).resolve(), Path(dir_b).resolve()
-    files_a = {p.relative_to(dir_a).as_posix(): p for p in sorted(dir_a.rglob("*")) if p.is_file()} if dir_a.is_dir() else {}
-    files_b = {p.relative_to(dir_b).as_posix(): p for p in sorted(dir_b.rglob("*")) if p.is_file()} if dir_b.is_dir() else {}
+def _read_snapshot_files(snap_dir, objects_root):
+    """Read verified {rel_posix: bytes} from a snapshot's content-addressed object store (with legacy source/ fallback)."""
+    snap_dir = Path(snap_dir).resolve()
+    fh_path = snap_dir / "file_hashes.json"
+    result = {}
+    if fh_path.is_file():
+        expected = load_analysis(fh_path)
+        for rel, exp_hash in sorted(expected.items()):
+            blob = Path(objects_root) / exp_hash[:2] / exp_hash
+            legacy_file = snap_dir / "source" / rel
+            if blob.is_file():
+                raw = blob.read_bytes()
+            elif legacy_file.is_file():
+                raw = legacy_file.read_bytes()
+            else:
+                raise FileNotFoundError(f"Missing immutable object {exp_hash} for snapshot file {rel}")
+            actual = hashlib.sha256(raw).hexdigest()
+            if actual != exp_hash:
+                raise ValueError(f"Snapshot object hash mismatch for {rel}: expected {exp_hash}, got {actual}")
+            result[rel] = raw
+        return result
+    legacy_dir = snap_dir / "source"
+    if legacy_dir.is_dir():
+        for entry in sorted(legacy_dir.rglob("*")):
+            if entry.is_file() and not entry.is_symlink():
+                result[entry.relative_to(legacy_dir).as_posix()] = entry.read_bytes()
+    return result
+
+
+def _materialize_snapshot_to_dir(snap_dir, objects_root, target_dir):
+    """Materialize independent writable (0o644) working copies from immutable objects (never hardlinked)."""
+    target_dir = Path(target_dir).resolve()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    files = _read_snapshot_files(snap_dir, objects_root)
+    for rel, raw in files.items():
+        dst = target_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(raw)
+        try:
+            os.chmod(dst, WRITABLE_FILE_MODE)
+        except OSError:
+            pass
+    return len(files)
+
+
+def _compute_filemap_diff(files_a, files_b):
     all_keys = sorted(set(files_a) | set(files_b))
     diff_lines = []
     added, removed, modified = [], [], []
@@ -100,14 +177,14 @@ def _compute_dir_diff(dir_a, dir_b):
     for rel in all_keys:
         if rel not in files_a:
             added.append(rel)
-            text_b, _ = decode_source_bytes(files_b[rel].read_bytes())
+            text_b, _ = decode_source_bytes(files_b[rel])
             diff_lines.extend(difflib.unified_diff([], text_b.splitlines(keepends=True), fromfile="/dev/null", tofile=f"b/{rel}"))
         elif rel not in files_b:
             removed.append(rel)
-            text_a, _ = decode_source_bytes(files_a[rel].read_bytes())
+            text_a, _ = decode_source_bytes(files_a[rel])
             diff_lines.extend(difflib.unified_diff(text_a.splitlines(keepends=True), [], fromfile=f"a/{rel}", tofile="/dev/null"))
         else:
-            raw_a, raw_b = files_a[rel].read_bytes(), files_b[rel].read_bytes()
+            raw_a, raw_b = files_a[rel], files_b[rel]
             if raw_a != raw_b:
                 modified.append(rel)
                 text_a, _ = decode_source_bytes(raw_a)
@@ -132,30 +209,49 @@ def create_snapshot(
     optimization_md="",
     decision_md="",
     user_decision="pending",
+    from_version_id=None,
 ):
-    """Create a complete 6-category immutable version snapshot (Appendices C & D, Task 14)."""
+    """Create a complete 6-category immutable, OS-read-only version snapshot backed by the content-addressed object store (Appendices C & D, Task 14)."""
     workspace = Path(workspace).resolve()
     analysis_path = workspace / "analysis.json"
     if not analysis_path.is_file():
         raise FileNotFoundError(f"analysis.json not found in workspace: {workspace}")
 
-    src_dir = Path(source_dir).resolve()
-    if not src_dir.is_dir():
-        raise FileNotFoundError(f"Source directory not found: {src_dir}")
-
     data = load_analysis(analysis_path)
     vroot = _versions_root(workspace)
+    objects_root = _objects_root(vroot)
     snap_dir = (vroot / role / version_id).resolve()
     if (snap_dir / "manifest.json").exists():
         raise FileExistsError(f"Immutable snapshot already exists for version {version_id}: {snap_dir}")
 
-    snap_dir.mkdir(parents=True, exist_ok=True)
     now_iso = _now_iso()
-    git_commit, git_branch, _ = _git_info(src_dir)
+    if from_version_id:
+        integrity = verify_version_integrity(workspace, from_version_id)
+        if integrity["integrity_status"] != "verified":
+            raise ValueError(f"Cannot promote corrupted source version {from_version_id}: {integrity}")
+        src_ver = next((v for v in data.get("versions", []) if v["id"] == from_version_id), None)
+        if not src_ver or not src_ver.get("snapshot_dir"):
+            raise ValueError(f"Source version snapshot not found: {from_version_id}")
+        src_snap = Path(src_ver["snapshot_dir"]).resolve()
+        src_files = _read_snapshot_files(src_snap, objects_root)
+        file_hashes = {}
+        for rel, raw in src_files.items():
+            digest = hashlib.sha256(raw).hexdigest()
+            _store_object(objects_root, raw, digest)
+            file_hashes[rel] = digest
+        git_commit = src_ver.get("git_commit")
+        git_branch = src_ver.get("git_branch")
+    else:
+        if source_dir is None:
+            raise ValueError("Either source_dir or from_version_id must be provided")
+        src_dir = Path(source_dir).resolve()
+        if not src_dir.is_dir():
+            raise FileNotFoundError(f"Source directory not found: {src_dir}")
+        git_commit, git_branch, _ = _git_info(src_dir)
+        file_hashes = _archive_tree_to_objects(src_dir, objects_root)
 
-    # 1. Source snapshot with content-addressed object deduplication + patch vs parent
-    objects_root = _objects_root(vroot)
-    file_hashes = _snapshot_tree(src_dir, snap_dir / "source", objects_root=objects_root, hardlink_dedup=True)
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    # 1. Immutable content-addressed file hash index + patch vs parent
     atomic_write_json(snap_dir / "file_hashes.json", file_hashes)
     source_digest = hashlib.sha256(
         "\n".join(f"{k}:{v}" for k, v in sorted(file_hashes.items())).encode("utf-8")
@@ -166,9 +262,14 @@ def create_snapshot(
     if parent_version_id:
         parent_rec = next((v for v in data.get("versions", []) if v["id"] == parent_version_id), None)
         if parent_rec and parent_rec.get("snapshot_dir"):
-            parent_src = Path(parent_rec["snapshot_dir"]) / "source"
-            if parent_src.is_dir():
-                patch_text = _compute_dir_diff(parent_src, snap_dir / "source")["unified_diff"]
+            parent_snap = Path(parent_rec["snapshot_dir"]).resolve()
+            if parent_snap.is_dir():
+                try:
+                    parent_files = _read_snapshot_files(parent_snap, objects_root)
+                    cur_files = _read_snapshot_files(snap_dir, objects_root)
+                    patch_text = _compute_filemap_diff(parent_files, cur_files)["unified_diff"]
+                except (OSError, ValueError):
+                    patch_text = ""
     (snap_dir / "changes.patch").write_text(patch_text, encoding="utf-8", newline="\n")
 
     # 2. Environment & Hardware snapshot
@@ -229,12 +330,15 @@ def create_snapshot(
         "git_commit": git_commit,
         "git_branch": git_branch,
         "immutable": True,
+        "storage_mode": "object_store_readonly",
+        "readonly_enforced": True,
         "created_at": now_iso,
         "description": description,
         "user_decision": user_decision,
         "file_count": len(file_hashes),
         "snapshots": {
-            "source": "source",
+            "source_hashes": "file_hashes.json",
+            "objects_store": "../../objects",
             "patch": "changes.patch",
             "environment": "environment.json",
             "hardware": "hardware.json",
@@ -247,6 +351,7 @@ def create_snapshot(
         },
     }
     atomic_write_json(snap_dir / "manifest.json", manifest)
+    _lock_snapshot_tree_readonly(snap_dir)
 
     # Update versions/index.json
     index_data = _load_index(vroot)
@@ -287,30 +392,63 @@ def create_snapshot(
 
 
 def verify_version_integrity(workspace, version_id):
-    """Check recoverability and SHA-256 integrity of a stored version snapshot (Task 14.15)."""
-    data = load_analysis(Path(workspace).resolve() / "analysis.json")
+    """Check recoverability, SHA-256 integrity, and OS read-only immutability of a stored version snapshot (Task 14.15 & P0-1)."""
+    workspace = Path(workspace).resolve()
+    data = load_analysis(workspace / "analysis.json")
     ver = next((v for v in data.get("versions", []) if v["id"] == version_id), None)
     if not ver or not ver.get("snapshot_dir"):
         raise ValueError(f"Snapshot directory not found for version: {version_id}")
 
+    vroot = _versions_root(workspace)
+    objects_root = _objects_root(vroot)
     snap_dir = Path(ver["snapshot_dir"]).resolve()
     missing = []
     mismatched = []
+    permission_warnings = []
+
     for req in ("manifest.json", "file_hashes.json", "environment.json", "analysis/analysis.json", "ideas.snapshot.json"):
-        if not (snap_dir / req).is_file():
+        req_path = snap_dir / req
+        if not req_path.is_file():
             missing.append(req)
+        elif not _is_readonly(req_path):
+            permission_warnings.append(f"snapshot_file_writable:{req}")
+
     if (snap_dir / "file_hashes.json").is_file():
         expected = load_analysis(snap_dir / "file_hashes.json")
         for rel, exp_hash in expected.items():
-            fpath = snap_dir / "source" / rel
-            if not fpath.is_file():
-                missing.append(f"source/{rel}")
-            else:
-                act = hashlib.sha256(fpath.read_bytes()).hexdigest()
+            blob = objects_root / exp_hash[:2] / exp_hash
+            legacy_file = snap_dir / "source" / rel
+            if blob.is_file():
+                act = hashlib.sha256(blob.read_bytes()).hexdigest()
                 if act != exp_hash:
-                    mismatched.append(rel)
+                    mismatched.append(f"object:{exp_hash[:12]}({rel})")
+                if not _is_readonly(blob):
+                    permission_warnings.append(f"object_writable:{exp_hash[:12]}({rel})")
+                if legacy_file.is_file():
+                    try:
+                        b_st, l_st = blob.stat(), legacy_file.stat()
+                        if b_st.st_ino and b_st.st_ino == l_st.st_ino and b_st.st_dev == l_st.st_dev:
+                            permission_warnings.append(f"shared_hardlink_exposure:source/{rel}")
+                    except OSError:
+                        pass
+                    if hashlib.sha256(legacy_file.read_bytes()).hexdigest() != exp_hash:
+                        mismatched.append(f"source/{rel}")
+            elif legacy_file.is_file():
+                act = hashlib.sha256(legacy_file.read_bytes()).hexdigest()
+                if act != exp_hash:
+                    mismatched.append(f"source/{rel}")
+            else:
+                missing.append(f"object:{exp_hash[:12]}({rel})")
+
     status = "verified" if (not missing and not mismatched) else "corrupted"
-    return {"version_id": version_id, "integrity_status": status, "missing": missing, "mismatched": mismatched}
+    return {
+        "version_id": version_id,
+        "integrity_status": status,
+        "readonly_enforced": len(permission_warnings) == 0,
+        "missing": missing,
+        "mismatched": mismatched,
+        "permission_warnings": permission_warnings,
+    }
 
 
 def inspect_version(workspace, version_id):
@@ -354,9 +492,16 @@ def restore_version(workspace, version_id, target_dir, reason="", check_dirty_di
         raise ValueError(f"Cannot restore corrupted snapshot {version_id}: {integrity}")
 
     ver = next(v for v in data["versions"] if v["id"] == version_id)
+    vroot = _versions_root(workspace)
+    objects_root = _objects_root(vroot)
     snap_dir = Path(ver["snapshot_dir"]).resolve()
-    _snapshot_tree(snap_dir / "source", target)
-    shutil.copyfile(snap_dir / "environment.json", target / ".restored_environment.json")
+    _materialize_snapshot_to_dir(snap_dir, objects_root, target)
+    env_dst = target / ".restored_environment.json"
+    shutil.copyfile(snap_dir / "environment.json", env_dst)
+    try:
+        os.chmod(env_dst, WRITABLE_FILE_MODE)
+    except OSError:
+        pass
 
     log_entry = {
         "action": "restore",
@@ -417,8 +562,12 @@ def compare_versions(workspace, ver_a_id, ver_b_id):
     rec_a = next(v for v in data["versions"] if v["id"] == ver_a_id)
     rec_b = next(v for v in data["versions"] if v["id"] == ver_b_id)
 
-    # 1. Source diff
-    src_diff = _compute_dir_diff(Path(rec_a["snapshot_dir"]) / "source", Path(rec_b["snapshot_dir"]) / "source")
+    # 1. Source diff (directly from immutable content-addressed objects)
+    vroot = _versions_root(workspace)
+    objects_root = _objects_root(vroot)
+    files_a = _read_snapshot_files(Path(rec_a["snapshot_dir"]), objects_root)
+    files_b = _read_snapshot_files(Path(rec_b["snapshot_dir"]), objects_root)
+    src_diff = _compute_filemap_diff(files_a, files_b)
 
     # 2. Algorithm / physical nodes diff
     alg_a = {n["id"]: n["label"] for n in info_a["analysis"].get("nodes", []) if n.get("kind") in ("physical", "algorithm")}

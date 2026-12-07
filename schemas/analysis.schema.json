@@ -187,6 +187,10 @@
         "parallel_distribution": {"type": "string"},
         "comm_pattern": {"type": "string"},
         "device_transfer": {"type": "string"},
+        "theoretical_bytes": {"type": ["number", "null"], "minimum": 0},
+        "theoretical_bytes_expr": {"type": "string"},
+        "instrumented_bytes": {"type": ["number", "null"], "minimum": 0},
+        "instrumented_bytes_status": {"$ref": "#/$defs/probeStatus"},
         "measured_traffic_bytes": {"type": ["number", "null"], "minimum": 0},
         "measured_traffic_status": {"$ref": "#/$defs/probeStatus"},
         "status": {"$ref": "#/$defs/status"},
@@ -558,6 +562,21 @@
         "extensions": {"type": "object"}
       }
     },
+    "researchChannel": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name", "enabled"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"$ref": "#/$defs/text"},
+        "url": {"type": ["string", "null"]},
+        "search_url_template": {"type": ["string", "null"]},
+        "category": {"enum": ["paper", "background", "hardware", "code", "general"]},
+        "enabled": {"type": "boolean"},
+        "added_by": {"enum": ["default", "user"]},
+        "resolution": {"enum": ["known_directory", "direct_url", "custom_name_only"]},
+        "notes": {"type": "string"}
+      }
+    },
     "background": {
       "type": "object", "additionalProperties": false,
       "properties": {
@@ -567,6 +586,7 @@
         "mathematical_model": {"$ref": "#/$defs/backgroundSection"},
         "figures": {"type": "array", "items": {"$ref": "#/$defs/backgroundFigure"}},
         "references": {"type": "array", "items": {"$ref": "#/$defs/backgroundReference"}},
+        "search_channels": {"type": "array", "items": {"$ref": "#/$defs/researchChannel"}},
         "online_research_status": {"$ref": "#/$defs/probeStatus"},
         "extensions": {"type": "object"}
       }

@@ -24,6 +24,75 @@ ANALYSIS_SUBDIRS = (
 
 VERSION_SUBDIRS = ("native", "annotated", "experimental", "optimized")
 
+DEFAULT_RESEARCH_CHANNELS = [
+    {
+        "id": "ch-arxiv",
+        "name": "arXiv",
+        "url": "https://arxiv.org",
+        "search_url_template": "https://arxiv.org/search/?query={query}&searchtype=all",
+        "category": "paper",
+        "enabled": True,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "学术论文与预印本检索渠道",
+    },
+    {
+        "id": "ch-github",
+        "name": "GitHub",
+        "url": "https://github.com",
+        "search_url_template": "https://github.com/search?q={query}",
+        "category": "code",
+        "enabled": True,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "开源科学计算仓库与优化实现参考",
+    },
+    {
+        "id": "ch-wikipedia",
+        "name": "Wikipedia",
+        "url": "https://en.wikipedia.org",
+        "search_url_template": "https://en.wikipedia.org/w/index.php?search={query}",
+        "category": "background",
+        "enabled": True,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "物理概念、数学模型与方程背景参考",
+    },
+    {
+        "id": "ch-nvidia-docs",
+        "name": "NVIDIA Docs",
+        "url": "https://docs.nvidia.com",
+        "search_url_template": "https://docs.nvidia.com/search/index.html?q={query}",
+        "category": "hardware",
+        "enabled": True,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "NVIDIA GPU/CUDA/Nsight 官方硬件与编程手册",
+    },
+    {
+        "id": "ch-intel-dev",
+        "name": "Intel Developer",
+        "url": "https://www.intel.com/content/www/us/en/developer",
+        "search_url_template": "https://www.intel.com/content/www/us/en/search.html?ws=text#q={query}",
+        "category": "hardware",
+        "enabled": True,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "Intel CPU/AVX-512/AMX/oneAPI 官方架构与优化手册",
+    },
+    {
+        "id": "ch-amd-rocm",
+        "name": "AMD ROCm Docs",
+        "url": "https://rocm.docs.amd.com",
+        "search_url_template": "https://rocm.docs.amd.com/en/latest/search.html?q={query}",
+        "category": "hardware",
+        "enabled": True,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "AMD Instinct GPU/ROCm 官方文档",
+    },
+]
+
 
 def _resolve_path(base, value):
     path = Path(value)
@@ -103,8 +172,10 @@ def build_project_config(
         "safety": {
             "protect_source_root": True,
             "native_immutable": True,
+            "objects_store_readonly": True,
             "allow_unmanaged_opt_dirs": False,
         },
+        "research_channels": [dict(ch) for ch in DEFAULT_RESEARCH_CHANNELS],
     }
     return config
 
@@ -165,19 +236,45 @@ def validate_path_safety(config):
     return errors
 
 
+def _is_inside_immutable_snapshot(target, versions_root):
+    """Return the enclosing immutable snapshot directory if target falls inside any existing snapshot."""
+    target = Path(target).resolve()
+    versions_root = Path(versions_root).resolve()
+    if not target.is_relative_to(versions_root):
+        return None
+    cur = target
+    while cur != versions_root and cur.is_relative_to(versions_root):
+        mf = cur / "manifest.json"
+        if mf.is_file():
+            try:
+                meta = load_analysis(mf)
+                if meta.get("immutable", True):
+                    return cur
+            except (OSError, ValueError):
+                return cur
+        cur = cur.parent
+    return None
+
+
 def assert_safe_write_target(config, target_path, allowed_root_key=None):
-    """Verify target_path does not overwrite protected source_root or immutable native baseline."""
+    """Verify target_path does not overwrite protected source_root, immutable native baseline, objects store, or any immutable historical snapshot."""
     paths = config.get("paths") or {}
     target = Path(target_path).resolve()
     proj = Path(paths["project_root"]).resolve()
     src = Path(paths["source_root"]).resolve()
     versions = Path(paths["versions_root"]).resolve()
+    objects_dir = (versions / "objects").resolve()
     native_dir = Path((paths.get("version_dirs") or {}).get("native") or (versions / "native")).resolve()
 
     if src != proj and (target == src or target.is_relative_to(src)):
         raise ValueError(f"Refusing to write inside protected source_root: {target}")
     if target == native_dir or target.is_relative_to(native_dir):
         raise ValueError(f"Refusing to write inside immutable native version directory: {target}")
+    if target == objects_dir or target.is_relative_to(objects_dir):
+        raise ValueError(f"Refusing to write inside immutable content-addressed object store: {target}")
+    imm_snap = _is_inside_immutable_snapshot(target, versions)
+    if imm_snap is not None:
+        raise ValueError(f"Refusing to write inside immutable historical version snapshot ({imm_snap}): {target}")
 
     if allowed_root_key:
         allowed_root = Path(paths[allowed_root_key]).resolve()
@@ -189,22 +286,28 @@ def assert_safe_write_target(config, target_path, allowed_root_key=None):
 
 
 def assert_safe_delete_target(config, target_path):
-    """Prevent accidental deletion of project_root, source_root, versions_root, or native baseline."""
+    """Prevent accidental deletion of project_root, source_root, versions_root, objects store, immutable snapshots, or native baseline."""
     paths = config.get("paths") or {}
     target = Path(target_path).resolve()
+    versions = Path(paths["versions_root"]).resolve()
+    objects_dir = (versions / "objects").resolve()
     protected = [
         ("project_root", Path(paths["project_root"]).resolve()),
         ("source_root", Path(paths["source_root"]).resolve()),
-        ("versions_root", Path(paths["versions_root"]).resolve()),
+        ("versions_root", versions),
+        ("objects_store", objects_dir),
         ("analysis_root", Path(paths["analysis_root"]).resolve()),
-        ("native_version_dir", Path((paths.get("version_dirs") or {}).get("native") or (Path(paths["versions_root"]) / "native")).resolve()),
+        ("native_version_dir", Path((paths.get("version_dirs") or {}).get("native") or (versions / "native")).resolve()),
     ]
     for label, prot in protected:
         if target == prot or prot.is_relative_to(target):
             raise ValueError(f"Refusing to delete protected directory ({label}): {target}")
-        if label in ("source_root", "native_version_dir") and label != "project_root":
+        if label in ("source_root", "native_version_dir", "objects_store"):
             if prot != Path(paths["project_root"]).resolve() and target.is_relative_to(prot):
                 raise ValueError(f"Refusing to delete inside protected directory ({label}): {target}")
+    imm_snap = _is_inside_immutable_snapshot(target, versions)
+    if imm_snap is not None:
+        raise ValueError(f"Refusing to delete inside immutable historical snapshot ({imm_snap}): {target}")
     return target
 
 

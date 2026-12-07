@@ -91,8 +91,37 @@ def _fingerprint(obj):
     return hashlib.sha256(raw).hexdigest()
 
 
+def _rel_file_sha256(roots, rel_path):
+    """Hash actual on-disk file bytes so incremental render cache immediately detects file edits (P0-2)."""
+    if not rel_path:
+        return None
+    valid_roots = [r for r in roots if r is not None]
+    if not valid_roots:
+        return f"NO_ROOT:{rel_path}"
+    last_state = f"MISSING:{rel_path}"
+    for root in valid_roots:
+        try:
+            resolved = source_path(root, rel_path)
+            if resolved.is_file():
+                return hashlib.sha256(resolved.read_bytes()).hexdigest()
+        except (OSError, ValueError) as exc:
+            last_state = f"ERR:{exc}"
+    return last_state
+
+
+def _abs_file_sha256(path):
+    """Hash actual on-disk bytes for an absolute snapshot artifact path."""
+    p = Path(path)
+    if not p.is_file():
+        return "MISSING"
+    try:
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+    except OSError as exc:
+        return f"ERR:{exc}"
+
+
 def _build_render_modules(data, source_root=None, context_lines=4, asset_root=None, cache=None, force_modules=None):
-    """Build or incrementally reuse cached render modules (sources, canvas, hardware_diagram, background_figures, version_snapshots)."""
+    """Build or incrementally reuse cached render modules, always hashing actual on-disk file contents (P0-2)."""
     cache = cache if isinstance(cache, dict) else {}
     forced = set(force_modules or [])
     rebuilt = []
@@ -140,29 +169,61 @@ def _build_render_modules(data, source_root=None, context_lines=4, asset_root=No
     hw = data.get("hardware") or {}
     bg_figs = (data.get("background") or {}).get("figures", [])
 
+    # Hash actual on-disk bytes of every referenced source file so stale sources NEVER hit cache!
+    source_disk_hashes = {}
+    if source_root:
+        for rel in sorted({s.get("path") for s in data["sources"] if s.get("path")}):
+            source_disk_hashes[rel] = _rel_file_sha256([source_root], rel)
+
+    version_disk_hashes = []
+    for v in data.get("versions", []):
+        sdir = v.get("snapshot_dir")
+        snap_hashes = {}
+        if sdir:
+            sroot = Path(sdir)
+            for rel_art in ("analysis/analysis.json", "changes.patch", "performance/metrics.json", "ideas.snapshot.json"):
+                snap_hashes[rel_art] = _abs_file_sha256(sroot / rel_art)
+        version_disk_hashes.append((v.get("id"), sdir, v.get("source_revision"), snap_hashes))
+
     snapshots = _get_or_build(
         "sources",
-        {"sources": data["sources"], "source_root": str(source_root) if source_root else None, "ctx": context_lines},
+        {
+            "sources": data["sources"],
+            "source_root": str(source_root) if source_root else None,
+            "disk_hashes": source_disk_hashes,
+            "ctx": context_lines,
+        },
         _build_sources,
     )
     canvas_asset = _get_or_build(
         "visual_canvas",
-        {"canvas": canvas, "roots": [str(r) for r in asset_roots if r]},
+        {
+            "canvas": canvas,
+            "roots": [str(r) for r in asset_roots if r],
+            "file_sha256": _rel_file_sha256(asset_roots, canvas.get("image_path")) if canvas else None,
+        },
         lambda: _embed_image_path(canvas.get("image_path"), asset_roots) if canvas else None,
     )
     hw_diag_asset = _get_or_build(
         "hardware_diagram",
-        {"diag": hw.get("architecture_diagram"), "roots": [str(r) for r in asset_roots if r]},
+        {
+            "diag": hw.get("architecture_diagram"),
+            "roots": [str(r) for r in asset_roots if r],
+            "file_sha256": _rel_file_sha256(asset_roots, hw.get("architecture_diagram")) if hw.get("architecture_diagram") else None,
+        },
         lambda: _embed_image_path(hw.get("architecture_diagram"), asset_roots) if hw.get("architecture_diagram") else None,
     )
     bg_assets = _get_or_build(
         "background_figures",
-        {"figs": [(f.get("id"), f.get("image_path")) for f in bg_figs], "roots": [str(r) for r in asset_roots if r]},
+        {
+            "figs": [(f.get("id"), f.get("image_path"), _rel_file_sha256(asset_roots, f.get("image_path"))) for f in bg_figs],
+            "roots": [str(r) for r in asset_roots if r],
+        },
         lambda: {f["id"]: _embed_image_path(f["image_path"], asset_roots) for f in bg_figs if f.get("id") and f.get("image_path")},
     )
     version_snapshots = _get_or_build(
         "version_snapshots",
-        [(v.get("id"), v.get("snapshot_dir"), v.get("source_revision")) for v in data.get("versions", [])],
+        version_disk_hashes,
         lambda: _collect_version_snapshots(data),
     )
     return {
@@ -275,7 +336,8 @@ svg{display:block;width:100%;background:#f7fafc;border-radius:6px}svg text{font:
 .bar-row{margin:8px 0}.bar-label{display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;gap:8px}.bar-track{height:10px;background:#e6eef5;border-radius:5px;overflow:hidden}.bar-fill{height:100%;border-radius:5px}
 .fill-compute{background:#2d6ca2}.fill-transfer{background:#d9822b}.fill-cache{background:#2f8c8a}.fill-hw{background:#6b5ca5}
 .trace-card{border:1px solid #d5e2ee;border-left:4px solid #2d6ca2;border-radius:6px;padding:10px 12px;margin:8px 0;background:#fbfdff;cursor:pointer}.trace-card:hover{background:#f0f7fd}
-.status-table{width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:13px}.status-table th,.status-table td{border-bottom:1px solid #e4ecf2;padding:7px 6px;text-align:left;vertical-align:top}
+.status-table{width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:13px}.status-table th,.status-table td{border-bottom:1px solid #e4ecf2;padding:7px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.table-wrap{overflow-x:auto;width:100%}.nowrap{white-space:nowrap}.btn-sm{padding:3px 8px;font-size:12px;white-space:nowrap}
 .bg-layer{border:1px solid #d7e4ef;border-radius:8px;padding:10px 14px;margin:10px 0;background:#fbfdff}.bg-layer summary{font-weight:600;color:#122b44;font-size:14px;cursor:pointer}
 .why-box{background:#edf6fc;border-left:4px solid #2d6ca2;padding:10px 12px;border-radius:4px;margin:8px 0;font-size:13px}
 .eq-card{background:#f7f4fc;border:1px solid #ded5f0;border-radius:6px;padding:8px 10px;margin:6px 0}.eq-expr{font-family:Consolas,monospace;font-size:13px;color:#3d246c;margin:4px 0}
@@ -467,7 +529,9 @@ function show(item){
   append(d,'h3','关联证据');
   for(const id of item.evidence_ids){
    const ev=evidence.get(id);
-   append(d,'pre',ev?`${ev.id} [${ev.kind}${ev.source_origin?` / ${originText(ev.source_origin)}`:''}] ${ev.locator}\n范围：${ev.scope}${ev.command?`\n命令：${ev.command}`:''}${ev.url?`\n链接：${ev.url}`:''}${ev.run_id?`\n运行：${ev.run_id}`:''}`:`缺失证据 ${id}`);
+   const rmode=ev?.extensions?.retrieval_mode;
+   const modeLine=rmode==='live_http'?`\n抓取方式：真实联网抓取 (HTTP ${ev.extensions.http_status??'-'} · ${ev.extensions.elapsed_ms??'-'} ms · 渠道: ${ev.extensions.channel_name||'自定义网址'})`:rmode==='local_snapshot'?`\n抓取方式：本地离线快照归档（非实时联网 · 渠道: ${ev.extensions.channel_name||'自定义'}）`:'';
+   append(d,'pre',ev?`${ev.id} [${ev.kind}${ev.source_origin?` / ${originText(ev.source_origin)}`:''}] ${ev.locator}\n范围：${ev.scope}${modeLine}${ev.command?`\n命令：${ev.command}`:''}${ev.url?`\n链接：${ev.url}`:''}${ev.artifact_path?`\n归档路径：${ev.artifact_path}`:''}${ev.run_id?`\n运行：${ev.run_id}`:''}`:`缺失证据 ${id}`);
   }
  }
  for(const ref of item.source_refs||[]){if(sources.has(ref))showSource(ref,d);}
@@ -513,9 +577,67 @@ function renderOverview(){
   }
  }
 }
+function renderResearchChannels(host){
+ const bg=a.background||{};
+ const channels=(bg.search_channels&&bg.search_channels.length)?bg.search_channels:(project_config?.research_channels||[]);
+ const det=append(host,'details',undefined,'bg-layer');det.open=true;
+ const enabledCnt=channels.filter(c=>c.enabled!==false).length;
+ append(det,'summary',`联网资料查找渠道设置（已启用 ${enabledCnt}/${channels.length} 个站点，支持人为添加网站名或网址）`);
+ append(det,'p','说明：联网调研与硬件查证优先从下列可配置的网站渠道检索并保存原始快照；严格区分“真实联网抓取 (live_http)”与“本地离线快照 (local_snapshot)”。','muted');
+ if(channels.length){
+  const tw=append(det,'div',undefined,'table-wrap');
+  const tbl=append(tw,'table',undefined,'status-table');
+  const hr=append(tbl,'tr');['网站名称','网址 / 检索入口','类别','来源','状态','操作'].forEach(h=>append(hr,'th',h,'nowrap'));
+  channels.forEach(ch=>{
+   const tr=append(tbl,'tr');
+   append(tr,'td',ch.name,'nowrap');
+   append(tr,'td',ch.url||'(按网站名称定向检索)','muted');
+   append(tr,'td',ch.category||'general','nowrap');
+   append(tr,'td',ch.added_by==='user'?'用户设置':'默认渠道','muted nowrap');
+   const stTd=append(tr,'td',undefined,'nowrap');
+   append(stTd,'span',ch.enabled!==false?'已启用':'已停用',ch.enabled!==false?'tag tag-ok':'tag tag-neutral');
+   const actTd=append(tr,'td',undefined,'nowrap');
+   if(api_base){
+    const tBtn=append(actTd,'button',ch.enabled!==false?'停用':'启用','btn-sm');
+    tBtn.style.marginRight='4px';
+    tBtn.onclick=async()=>{
+     const r=await fetch(`${api_base}/api/research/channels/toggle`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:ch.id,enabled:ch.enabled===false})});
+     if(r.ok)location.reload();
+    };
+    const rBtn=append(actTd,'button','删除','btn-sm');
+    rBtn.onclick=async()=>{
+     const r=await fetch(`${api_base}/api/research/channels/remove`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:ch.id})});
+     if(r.ok)location.reload();
+    };
+   }else{
+    append(actTd,'span','CLI 管理','muted');
+   }
+  });
+ }
+ const formBox=append(det,'div',undefined,'form-box');
+ append(formBox,'strong','+ 添加查找网站（可输入网站名称或网址）');
+ const row=append(formBox,'div',undefined,'form-row');
+ const siteIn=append(row,'input');siteIn.placeholder='网站名称或网址，如 IEEE Xplore / LAMMPS / 知网 / https://www.openlb.net';
+ const catSel=append(row,'select');
+ [['paper','论文/预印本 (paper)'],['background','科学背景 (background)'],['hardware','硬件手册 (hardware)'],['code','开源代码 (code)'],['general','综合 (general)']].forEach(([v,l])=>{append(catSel,'option',l).value=v;});
+ const addBtn=append(formBox,'button','添加查找渠道','btn-primary');
+ const msg=append(formBox,'div','','muted');msg.style.marginTop='6px';
+ addBtn.onclick=async()=>{
+  const val=siteIn.value.trim();
+  if(!val){msg.textContent='请输入网站名称或完整网址。';return;}
+  if(api_base){
+   const resp=await fetch(`${api_base}/api/research/channels/add`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({site:val,category:catSel.value})});
+   const res=await resp.json();
+   if(resp.ok){location.reload();}else{msg.textContent=res.error||'添加失败';}
+  }else{
+   msg.textContent=`离线只读模式：请在终端执行 python scripts/web_research.py add-channel --workspace <analysis目录> --site "${val}" --category ${catSel.value}`;
+  }
+ };
+}
 function renderBackgroundSection(){
  const host=$('bg-section');host.replaceChildren();
  append(host,'h2','科学背景与模型解读（由浅入深）');
+ renderResearchChannels(host);
  const bg=a.background;
  if(!bg||(!bg.subject&&!bg.real_world_context&&!bg.physical_model&&!bg.mathematical_model&&!(bg.figures||[]).length&&!(bg.references||[]).length)){
   append(host,'p','尚未录入科学背景研究内容（状态：未探测）。请运行 sci-background-research 或 record_background.py。','muted');return;
@@ -564,8 +686,20 @@ function renderBackgroundSection(){
   });
  }
  if(bg.references?.length){
-  const det=append(host,'details',undefined,'bg-layer');append(det,'summary',`五、文献与证据资料（${bg.references.length}）`);
-  bg.references.forEach(ref=>button(det,`${ref.title} · [${originText(ref.source_origin)}] · ${ref.locator}`,()=>show(ref)));
+  const det=append(host,'details',undefined,'bg-layer');det.open=true;
+  append(det,'summary',`五、文献与证据资料（${bg.references.length}）`);
+  bg.references.forEach(ref=>{
+   const ext=ref.extensions||{};
+   const card=append(det,'div',undefined,'trace-card');card.onclick=()=>show(ref);
+   append(card,'strong',ref.title);
+   const bar=append(card,'div');
+   if(ext.retrieval_mode==='live_http')append(bar,'span',`真实联网抓取 (HTTP ${ext.http_status??'-'})`,'tag tag-ok');
+   else if(ext.retrieval_mode==='local_snapshot')append(bar,'span','本地离线快照 (非实时联网)','tag tag-warn');
+   append(bar,'span',originText(ref.source_origin),'tag');
+   if(ext.channel_name)append(bar,'span',`渠道: ${ext.channel_name}`,'tag');
+   if(ext.sha256)append(bar,'span',`SHA-256: ${String(ext.sha256).slice(0,12)}`,'tag tag-neutral');
+   append(card,'div',ref.locator,'muted');
+  });
  }
 }
 function renderHardwareResearch(){
@@ -745,8 +879,48 @@ function refreshGraph(){
 function renderExecution(){
  const host=$('execution-body');host.replaceChildren();
  const tr=a.execution_trace;
- if(!tr){append(host,'p','尚未采集动态执行流程（状态：未探测）。请运行 analyze_code_and_dataflow.py trace-python。','muted');return;}
- append(host,'div',`状态: ${statusText(tr.probe_status)} · 运行 ID: ${tr.run_id||'-'} · 入口: ${tr.entry_command||'-'}`,statusTagClass(tr.probe_status));
+ if(!tr){append(host,'p','尚未采集动态执行流程（状态：未探测）。请运行 analyze_code_and_dataflow.py trace-python 或 stage_instrument.py ingest。','muted');return;}
+ const rsum=tr.extensions?.rank_summary;
+ const rankInfo=rsum?` · Ranks: ${rsum.total_ranks} · 最大不均衡度: ${rsum.max_imbalance_ratio}x`:'';
+ append(host,'div',`状态: ${statusText(tr.probe_status)} · 运行 ID: ${tr.run_id||'-'} · 入口: ${tr.entry_command||'-'}${rankInfo}`,statusTagClass(tr.probe_status));
+ const mpiStats=tr.extensions?.mpi_rank_stats||[];
+ if(mpiStats.length){
+  append(host,'h3','MPI 多 Rank 阶段耗时与负载均衡统计');
+  const tbl=append(host,'table',undefined,'status-table');
+  const hr=append(tbl,'tr');['阶段','Rank 数','Min / Avg / Max (ms)','不均衡度 (Max/Avg)','最慢 Rank'].forEach(h=>append(hr,'th',h));
+  mpiStats.forEach(st=>{
+   const r=append(tbl,'tr');
+   append(r,'td',`${st.label||st.stage_id} (${st.stage_id})`);
+   append(r,'td',String(st.rank_count));
+   append(r,'td',`${st.min_ms} / ${st.avg_ms} / ${st.max_ms}`);
+   const imbTd=append(r,'td');
+   append(imbTd,'span',`${st.imbalance_ratio}x`,st.imbalance_ratio>=1.35?'tag tag-err':st.imbalance_ratio>=1.15?'tag tag-warn':'tag tag-ok');
+   append(r,'td',`Rank ${st.slowest_rank}`);
+  });
+ }
+ if(tr.parallel_events?.length){
+  const ranks=[...new Set(tr.parallel_events.map(e=>e.rank??0))].sort((x,y)=>x-y);
+  if(ranks.length>1){
+   append(host,'h3',`并行 Rank 时间线泳道（${ranks.length} 个 MPI Rank）`);
+   const maxEnd=Math.max(...tr.parallel_events.map(e=>e.end_ms||e.duration_ms||0),0.001);
+   ranks.forEach(rk=>{
+    const rkEvs=tr.parallel_events.filter(e=>(e.rank??0)===rk);
+    const totalDur=rkEvs.reduce((s,e)=>s+(e.duration_ms||0),0);
+    const row=append(host,'div',undefined,'bar-row');
+    const lbl=append(row,'div',undefined,'bar-label');
+    append(lbl,'span',`Rank ${rk} (${rkEvs.length} 个阶段事件)`);
+    append(lbl,'span',`累计 ${totalDur.toFixed(2)} ms`);
+    const track=append(row,'div',undefined,'bar-track');track.style.position='relative';track.style.height='14px';
+    rkEvs.forEach(e=>{
+     const seg=append(track,'div',undefined,'bar-fill fill-compute');
+     seg.style.position='absolute';
+     seg.style.left=`${((e.start_ms||0)/maxEnd)*100}%`;
+     seg.style.width=`${Math.max(2,((e.duration_ms||0)/maxEnd)*100)}%`;
+     seg.title=`Rank ${rk} · ${e.stage_id}: ${e.start_ms||0}-${e.end_ms||e.duration_ms} ms (${e.duration_ms} ms)`;
+    });
+   });
+  }
+ }
  if(tr.iteration_counts?.length){
   append(host,'h3','实际函数调用 / 迭代次数');
   const tbl=append(host,'table',undefined,'status-table');
@@ -776,16 +950,22 @@ function renderDataflow(){
  const host=$('dataflow-body');host.replaceChildren();
  const objs=a.data_objects||[];
  if(!objs.length){append(host,'p','尚无数据对象与数据流记录（状态：未探测）。','muted');return;}
+ append(host,'p','口径说明：严格区分“理论字节量”（公式估算）、“插桩访问量”（软件插桩/memcpy/MPI 消息量）与“硬件实测流量”（LIKWID/NCU/PMU 硬件 DRAM 计数器）。','muted');
  const rel=stageRelatedIds();
- const tbl=append(host,'table',undefined,'status-table');
- const hr=append(tbl,'tr');['数据对象','类型 / 布局','形状','归属 / 生命周期','实际数据流量'].forEach(h=>append(hr,'th',h));
+ const tw=append(host,'div',undefined,'table-wrap');
+ const tbl=append(tw,'table',undefined,'status-table');
+ const hr=append(tbl,'tr');['数据对象','类型 / 布局','形状','归属 / 生命周期','理论字节量','插桩访问量','硬件实测流量'].forEach(h=>append(hr,'th',h,'nowrap'));
  objs.forEach(o=>{
   const tr=append(tbl,'tr');tr.style.cursor='pointer';tr.onclick=()=>show(o);
   if(rel&&rel.has(o.id))tr.classList.add('stage-hi');
   append(tr,'td',o.label);append(tr,'td',`${o.dtype} / ${o.memory_layout||'unknown'}`);
   append(tr,'td',(o.shape||[]).join(' × '));append(tr,'td',`${o.ownership}${o.lifetime?` · ${o.lifetime}`:''}`);
-  const traf=o.measured_traffic_bytes==null?`null (${statusText(o.measured_traffic_status||'not_probed')})`:`${o.measured_traffic_bytes} B`;
-  append(tr,'td',traf,'muted');
+  const theo=o.theoretical_bytes==null?'null (未计算)':`${o.theoretical_bytes} B`;
+  const inst=o.instrumented_bytes==null?`null (${statusText(o.instrumented_bytes_status||'not_probed')})`:`${o.instrumented_bytes} B`;
+  const hw=o.measured_traffic_bytes==null?`null (${statusText(o.measured_traffic_status||'not_probed')})`:`${o.measured_traffic_bytes} B`;
+  append(tr,'td',theo,'muted');
+  append(tr,'td',inst,o.instrumented_bytes==null?'muted':'');
+  append(tr,'td',hw,o.measured_traffic_bytes==null?'muted':'');
  });
 }
 function inferTier(m){

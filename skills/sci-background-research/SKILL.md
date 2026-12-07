@@ -12,7 +12,10 @@ description: 识别科学计算研究对象，开展联网资料研究，按现�
 ## 九步研究与组织流程
 
 1. **研究对象识别（04.01）**：按“赛题规则/原文 → README/文档 → 论文/参考资料 → 目录结构、文件名与最小必要源码片段”顺序确认程序研究的科学问题，不在此阶段展开详细代码执行分析。
-2. **联网资料研究（04.02）**：外部搜索可用时，主动搜集权威论文、教材、官方文档和技术背景资料并交叉验证（`online_research_status = "probed"`，`source_origin = "official_doc"`）；联网不可用时如实标为 `not_probed` 或 `source_confirmed` 并写入 `gaps`，绝不伪造来源。
+2. **联网资料研究与可配置查找渠道（04.02）**：
+   - 支持人为配置和展示联网查找渠道（通过 `scripts/web_research.py add-channel --workspace <analysis目录> --site "<网站名称或网址>"`、`list-channels`、`toggle-channel`、`remove-channel` 或工作台「科学背景」页表单），既可输入网站名称（如 `IEEE Xplore`、`LAMMPS`、`OpenLB`、`中国知网` 或任意自定义站点名），也可直接输入网址（如 `https://www.openlb.net`）。配置自动同步至 `project.config.json` 与 `analysis.json` (`background.search_channels`)。
+   - 外部网络可用时通过 `scripts/web_research.py fetch --workspace <analysis目录> --url <URL>` 真实抓取并归档原始文件、HTTP 状态码、重定向最终地址、响应头与 SHA-256（`retrieval_mode = "live_http"`，`online_research_status = "probed"`）。
+   - 若离线导入本地保存的快照（`--local-snapshot`），系统强制标记 `retrieval_mode = "local_snapshot"`、`http_status = null` 与 `online_research_status = "source_confirmed"`，绝不冒充实时联网抓取。联网失败时记录 `probe_failed` 与 `gaps`，绝不伪造来源。
 3. **现实背景解释（04.03）**：面向计算机专业开发者，用通俗语言解释程序模拟的现实问题、应用场景以及**“为什么需要这些计算”**（`background.real_world_context.why_compute`）。
 4. **物理知识解释（04.04）**：梳理涉及的物理现象（`phenomena`）、核心物理量表（`quantities`：符号/名称/单位/含义）与相互作用（`interactions`）。非物理系统可对应数学、统计或计算模型，不强加物理叙事。
 5. **数学模型介绍（04.05）**：梳理控制方程（`governing_equations`：名称/表达式/含义）、模型假设（`assumptions`）、边界条件（`boundary_conditions`）和初始条件（`initial_conditions`）。

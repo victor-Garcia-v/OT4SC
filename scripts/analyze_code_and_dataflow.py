@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -155,6 +156,216 @@ def _scan_generic_source(rel_path, text, sha256_hex, lang):
     return funcs, calls_by_func, has_entry, parallel_hits
 
 
+def parse_clang_ast_json(ast_doc, rel_path, source_text, sha256_hex):
+    """Parse real `clang -Xclang -ast-dump=json -fsyntax-only` output into functions, AST loop counts, static call edges, parameters, and OpenMP/MPI/CUDA features (P1-2)."""
+    if not isinstance(ast_doc, dict) or ast_doc.get("kind") != "TranslationUnitDecl":
+        raise ValueError("Expected Clang JSON AST root with kind='TranslationUnitDecl'")
+
+    lines = source_text.splitlines()
+    target_name = Path(rel_path).name.lower()
+    funcs = []
+    calls_by_func = {}
+    file_parallel = set(k for k, pat in PARALLEL_PATTERNS.items() if pat.search(source_text))
+    has_entry = False
+
+    def _loc_file(loc):
+        if not isinstance(loc, dict):
+            return None
+        if loc.get("file"):
+            return loc["file"]
+        exp = loc.get("expansionLoc") or loc.get("spellingLoc")
+        if isinstance(exp, dict) and exp.get("file"):
+            return exp["file"]
+        return None
+
+    def _loc_line(loc):
+        if not isinstance(loc, dict):
+            return None
+        if isinstance(loc.get("line"), int):
+            return loc["line"]
+        exp = loc.get("expansionLoc") or loc.get("spellingLoc")
+        if isinstance(exp, dict) and isinstance(exp.get("line"), int):
+            return exp["line"]
+        return None
+
+    def _belongs_to_target(node, current_file):
+        loc = node.get("loc") or {}
+        if loc.get("includedFrom"):
+            return False
+        f = _loc_file(loc) or _loc_file((node.get("range") or {}).get("begin")) or current_file
+        if f is None:
+            return True
+        return Path(f).name.lower() == target_name
+
+    def _walk_body(node, stats):
+        if not isinstance(node, dict):
+            return
+        kind = node.get("kind", "")
+        if kind in ("ForStmt", "WhileStmt", "DoStmt", "CXXForRangeStmt"):
+            stats["loops"] += 1
+        elif kind.startswith("OMP"):
+            stats["parallel"].add("openmp")
+            if "Simd" in kind:
+                stats["parallel"].add("simd")
+        elif kind in ("CUDAGlobalAttr", "CUDADeviceAttr", "CUDAKernelCallExpr"):
+            stats["parallel"].add("cuda")
+        elif kind == "CallExpr":
+            # Callee is usually inside first inner child (ImplicitCastExpr -> DeclRefExpr / MemberExpr)
+            inner = node.get("inner") or []
+            if inner:
+                callee = _extract_callee_name(inner[0])
+                if callee:
+                    stats["calls"].add(callee)
+                    if callee.startswith("MPI_"):
+                        stats["parallel"].add("mpi")
+                    elif callee.startswith(("cuda", "hip")):
+                        stats["parallel"].add("cuda")
+        elif kind == "CUDAKernelCallExpr":
+            inner = node.get("inner") or []
+            if inner:
+                callee = _extract_callee_name(inner[0])
+                if callee:
+                    stats["calls"].add(callee)
+        for ch in node.get("inner") or []:
+            _walk_body(ch, stats)
+
+    def _extract_callee_name(node):
+        if not isinstance(node, dict):
+            return None
+        kind = node.get("kind", "")
+        if kind == "DeclRefExpr":
+            ref = node.get("referencedDecl") or {}
+            return ref.get("name")
+        if kind == "MemberExpr":
+            return node.get("name")
+        for ch in node.get("inner") or []:
+            found = _extract_callee_name(ch)
+            if found:
+                return found
+        return None
+
+    def _visit_top(nodes, current_file=None):
+        nonlocal has_entry
+        active_file = current_file
+        for node in nodes or []:
+            if not isinstance(node, dict):
+                continue
+            nf = _loc_file(node.get("loc")) or _loc_file((node.get("range") or {}).get("begin"))
+            if nf:
+                active_file = nf
+            kind = node.get("kind", "")
+            if kind in ("NamespaceDecl", "LinkageSpecDecl", "CXXRecordDecl", "FunctionTemplateDecl"):
+                _visit_top(node.get("inner"), active_file)
+                continue
+            if kind in ("FunctionDecl", "CXXMethodDecl"):
+                if node.get("isImplicit") or not _belongs_to_target(node, active_file):
+                    continue
+                inner = node.get("inner") or []
+                body = next((c for c in inner if isinstance(c, dict) and c.get("kind") == "CompoundStmt"), None)
+                if body is None:
+                    continue  # skip forward declarations
+                name = node.get("name")
+                if not name:
+                    continue
+                rng = node.get("range") or {}
+                start_ln = _loc_line(rng.get("begin")) or _loc_line(node.get("loc")) or 1
+                end_ln = _loc_line(rng.get("end")) or _loc_line((body.get("range") or {}).get("end")) or start_ln
+                start_ln = max(1, min(start_ln, max(1, len(lines))))
+                end_ln = max(start_ln, min(end_ln, max(1, len(lines))))
+
+                args = [
+                    c.get("name") for c in inner
+                    if isinstance(c, dict) and c.get("kind") == "ParmVarDecl" and c.get("name")
+                ]
+                stats = {"loops": 0, "calls": set(), "parallel": set()}
+                for c in inner:
+                    if isinstance(c, dict) and c.get("kind") in ("CUDAGlobalAttr", "CUDADeviceAttr"):
+                        stats["parallel"].add("cuda")
+                _walk_body(body, stats)
+                body_text = "\n".join(lines[start_ln - 1:end_ln])
+                for pk, pat in PARALLEL_PATTERNS.items():
+                    if pat.search(body_text):
+                        stats["parallel"].add(pk)
+
+                is_entry = name == "main"
+                has_entry = has_entry or is_entry
+                file_parallel.update(stats["parallel"])
+                funcs.append({
+                    "symbol": name,
+                    "path": rel_path,
+                    "start_line": start_ln,
+                    "end_line": end_ln,
+                    "sha256": sha256_hex,
+                    "loops": stats["loops"],
+                    "args": args,
+                    "parallel": sorted(stats["parallel"]),
+                    "is_entry": is_entry,
+                    "parser_adapter": "clang-ast",
+                })
+                calls_by_func[name] = sorted(stats["calls"] - {name})
+
+    _visit_top(ast_doc.get("inner"))
+    return funcs, calls_by_func, has_entry, sorted(file_parallel)
+
+
+def _extract_compile_flags_for_file(file_path, compile_db_info):
+    """Extract safe preprocessor/standard flags (-I, -D, -std=, -fopenmp) for Clang syntax-only AST parsing."""
+    flags = []
+    if not compile_db_info:
+        return flags
+    fpath = Path(file_path).resolve()
+    raw_units = compile_db_info.get("units_full") or []
+    for entry in raw_units:
+        ef = entry.get("file")
+        if not ef:
+            continue
+        base = Path(entry.get("directory") or ".").resolve()
+        resolved = Path(ef) if Path(ef).is_absolute() else (base / ef)
+        if resolved.resolve() == fpath or resolved.name == fpath.name:
+            tokens = entry.get("tokens") or []
+            skip_next = False
+            for tok in tokens[1:]:
+                if skip_next:
+                    flags.append(tok)
+                    skip_next = False
+                    continue
+                if tok in ("-I", "-isystem", "-D"):
+                    flags.append(tok)
+                    skip_next = True
+                elif tok.startswith(("-I", "-D", "-std=", "-fopenmp", "--cuda-")):
+                    flags.append(tok)
+            break
+    return flags
+
+
+def _scan_clang_ast(file_path, rel_path, text, sha256_hex, lang, compile_db_info=None):
+    """Invoke real `clang` / `clang++` (`-Xclang -ast-dump=json -fsyntax-only`) if installed; return (result_tuple, None) or (None, reason)."""
+    clang_bin = shutil.which("clang++" if lang in ("cpp", "cuda") else "clang") or shutil.which("clang")
+    if not clang_bin:
+        return None, "clang executable not found on PATH"
+    argv = [clang_bin, "-Xclang", "-ast-dump=json", "-fsyntax-only", "-Wno-everything"]
+    if lang == "cuda":
+        argv.extend(["-x", "cuda", "--cuda-host-only"])
+    elif lang == "cpp":
+        argv.extend(["-x", "c++"])
+    argv.extend(_extract_compile_flags_for_file(file_path, compile_db_info))
+    argv.append(str(Path(file_path).resolve()))
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f"clang execution failed: {exc}"
+    stdout = (proc.stdout or "").strip()
+    if not stdout.startswith("{"):
+        err_hint = (proc.stderr or "").strip().splitlines()[:2]
+        return None, f"clang did not produce JSON AST (rc={proc.returncode}): {' '.join(err_hint)}"
+    try:
+        ast_doc = json.loads(stdout)
+        parsed = parse_clang_ast_json(ast_doc, rel_path, text, sha256_hex)
+        return parsed, None
+    except (ValueError, KeyError) as exc:
+        return None, f"clang AST JSON parse error: {exc}"
+
+
 def parse_compile_commands(compile_db_path):
     """Parse a Clang/CMake compile_commands.json compilation database (Task 08.03)."""
     db_path = Path(compile_db_path).resolve()
@@ -164,6 +375,7 @@ def parse_compile_commands(compile_db_path):
     if not isinstance(raw_entries, list):
         return None
     units = []
+    units_full = []
     compilers = set()
     opt_flags = set()
     defines = set()
@@ -183,6 +395,11 @@ def parse_compile_commands(compile_db_path):
             "directory": entry.get("directory"),
             "compiler": Path(cmd_tokens[0]).name if cmd_tokens else None,
         })
+        units_full.append({
+            "file": entry.get("file"),
+            "directory": entry.get("directory"),
+            "tokens": cmd_tokens,
+        })
     return {
         "path": str(db_path),
         "translation_unit_count": len(units),
@@ -190,11 +407,12 @@ def parse_compile_commands(compile_db_path):
         "optimization_flags": sorted(opt_flags),
         "defines": sorted(defines),
         "units": units[:200],
+        "units_full": units_full[:200],
     }
 
 
-def scan_codebase(workspace, source_root=None, compile_db=None):
-    """Scan source_root (+ optional compile_commands.json) to extract languages, build files, functions, loops, parallel regions, sources, and possible_call edges (Task 08)."""
+def scan_codebase(workspace, source_root=None, compile_db=None, clang_ast_map=None):
+    """Scan source_root (+ optional compile_commands.json & Clang JSON AST) to extract languages, build files, functions, loops, parallel regions, sources, and possible_call edges (Task 08 & P1-2)."""
     workspace = Path(workspace).resolve()
     analysis_path = workspace / "analysis.json"
     if not analysis_path.is_file():
@@ -226,6 +444,8 @@ def scan_codebase(workspace, source_root=None, compile_db=None):
     languages = sorted(set(lang for _, _, lang in files))
     entries = []
     parallel_summary = set()
+    adapters_used = {}
+    fallback_reasons = {}
 
     for file_path, rel_path, lang in files:
         raw = file_path.read_bytes()
@@ -233,8 +453,23 @@ def scan_codebase(workspace, source_root=None, compile_db=None):
         text, _ = decode_source_bytes(raw)
         if lang == "python":
             funcs, calls_map, has_entry, par = _scan_python_ast(rel_path, text, sha256_hex)
+            adapters_used[rel_path] = "python-ast"
+        elif lang in ("c", "cpp", "cuda"):
+            if clang_ast_map and rel_path in clang_ast_map:
+                funcs, calls_map, has_entry, par = parse_clang_ast_json(clang_ast_map[rel_path], rel_path, text, sha256_hex)
+                adapters_used[rel_path] = "clang-ast"
+            else:
+                clang_res, reason = _scan_clang_ast(file_path, rel_path, text, sha256_hex, lang, compile_db_info=compile_db_info)
+                if clang_res is not None:
+                    funcs, calls_map, has_entry, par = clang_res
+                    adapters_used[rel_path] = "clang-ast"
+                else:
+                    funcs, calls_map, has_entry, par = _scan_generic_source(rel_path, text, sha256_hex, lang)
+                    adapters_used[rel_path] = "regex-fallback"
+                    fallback_reasons[rel_path] = reason
         else:
             funcs, calls_map, has_entry, par = _scan_generic_source(rel_path, text, sha256_hex, lang)
+            adapters_used[rel_path] = f"{lang}-regex-fallback"
         all_funcs.extend(funcs)
         for fn, callees in calls_map.items():
             all_calls.setdefault(fn, []).extend(callees)
@@ -326,15 +561,33 @@ def scan_codebase(workspace, source_root=None, compile_db=None):
                 }
             }
         }
+    adapter_set = sorted(set(adapters_used.values()))
+    gaps_patch = []
+    if fallback_reasons:
+        sample_reason = next(iter(fallback_reasons.values()))
+        gaps_patch.append({
+            "id": "gap-clang-ast-unavailable",
+            "stage": "code_map",
+            "probe_status": "unverified",
+            "description": f"当前环境未能对 {len(fallback_reasons)} 个 C/C++/CUDA 文件运行 Clang AST（原因：{sample_reason}），已诚实降级为 regex-fallback 扫描。",
+            "impact": "复杂模板、宏展开或跨文件重载的静态调用与循环边界精确度低于 Clang AST。",
+            "next_action": "安装 LLVM/Clang 并生成 compile_commands.json 后重新执行 scan-code，即可自动启用 clang-ast 适配器。",
+        })
     patch = {
         "sources": sources,
         "evidence": evidence,
         "nodes": nodes,
         "edges": edges,
+        "gaps": gaps_patch,
         "analysis_status": {
             "code_map": {
                 "status": "source_confirmed" if nodes else "not_probed",
-                "summary": f"已静态扫描 {len(files)} 个源文件（语言: {', '.join(languages) or '无'}），识别 {len(nodes)} 个代码节点与 {len(edges)} 条静态调用边" + (f"；已接入 compile_commands.json ({compile_db_info['translation_unit_count']} 单元)" if compile_db_info else "") + "。",
+                "summary": (
+                    f"已静态扫描 {len(files)} 个源文件（语言: {', '.join(languages) or '无'}；适配器: {', '.join(adapter_set) or '无'}），"
+                    f"识别 {len(nodes)} 个代码节点与 {len(edges)} 条静态调用边"
+                    + (f"；已接入 compile_commands.json ({compile_db_info['translation_unit_count']} 单元)" if compile_db_info else "")
+                    + "。"
+                ),
                 "updated_at": now_iso,
             }
         },
@@ -348,12 +601,15 @@ def scan_codebase(workspace, source_root=None, compile_db=None):
     atomic_write_json(analysis_path, merged)
 
     code_dir = Path(cfg["paths"]["code_root"]).resolve() if cfg else (workspace / "code")
+    clean_compile_db = {k: v for k, v in compile_db_info.items() if k != "units_full"} if compile_db_info else None
     code_summary = {
         "scanned_at": now_iso,
         "source_root": str(src_root),
         "languages": languages,
+        "adapters_used": adapters_used,
+        "fallback_reasons": fallback_reasons,
         "build_files": build_files,
-        "compile_database": compile_db_info,
+        "compile_database": clean_compile_db,
         "entry_files": entries,
         "parallel_features": sorted(parallel_summary),
         "function_count": len(nodes),
@@ -392,7 +648,10 @@ def _scan_c_like_dataflow(rel_path, text, sha256_hex, code_nodes_by_sym, data_ob
             "id": obj_id, "label": f"结构体 {sname} ({Path(rel_path).name})",
             "meaning": f"在 {rel_path} 中定义的数据结构 `struct {sname}`（内存布局识别为 {layout}）",
             "dtype": f"struct {sname}", "shape": ["N"], "ownership": "host/device struct",
-            "memory_layout": layout, "measured_traffic_bytes": None, "measured_traffic_status": "not_probed",
+            "memory_layout": layout,
+            "theoretical_bytes": None,
+            "instrumented_bytes": None, "instrumented_bytes_status": "not_probed",
+            "measured_traffic_bytes": None, "measured_traffic_status": "not_probed",
             "status": "observed", "probe_status": "source_confirmed", "source_origin": "source_analysis",
             "evidence_ids": [ev_id], "source_refs": [src_id],
         }
@@ -454,6 +713,8 @@ def _scan_c_like_dataflow(rel_path, text, sha256_hex, code_nodes_by_sym, data_ob
                     "dtype": dtype, "shape": ["N"], "ownership": par_dist,
                     "memory_layout": "contiguous_1d", "dependencies": deps,
                     "parallel_distribution": par_dist,
+                    "theoretical_bytes": None,
+                    "instrumented_bytes": None, "instrumented_bytes_status": "not_probed",
                     "measured_traffic_bytes": None, "measured_traffic_status": "not_probed",
                     "status": "observed", "probe_status": "source_confirmed", "source_origin": "source_analysis",
                     "evidence_ids": [ev_id], "source_refs": [src_id],
@@ -506,6 +767,8 @@ def _scan_fortran_dataflow(rel_path, text, sha256_hex, data_objects, sources, ev
                 "meaning": f"在 {rel_path} 中声明的 Fortran 数值数组 `{vname}`",
                 "dtype": dtype, "shape": [d.strip() for d in dims.split(",")], "ownership": "fortran module/subroutine",
                 "memory_layout": "multidim" if "," in dims else "contiguous_1d",
+                "theoretical_bytes": None,
+                "instrumented_bytes": None, "instrumented_bytes_status": "not_probed",
                 "measured_traffic_bytes": None, "measured_traffic_status": "not_probed",
                 "status": "observed", "probe_status": "source_confirmed", "source_origin": "source_analysis",
                 "evidence_ids": [ev_id], "source_refs": [src_id],
@@ -604,6 +867,9 @@ def scan_dataflow(workspace, source_root=None):
                         "ownership": f"函数 {node.name} 局部或参数引用",
                         "memory_layout": "contiguous_1d",
                         "dependencies": deps,
+                        "theoretical_bytes": None,
+                        "instrumented_bytes": None,
+                        "instrumented_bytes_status": "not_probed",
                         "measured_traffic_bytes": None,
                         "measured_traffic_status": "not_probed",
                         "status": "observed",

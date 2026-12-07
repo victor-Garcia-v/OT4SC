@@ -47,7 +47,7 @@
 - `sources`：`id`、`path`（源码根目录内 POSIX 相对路径）、`start_line`、`end_line`、`sha256`（完整文件 SHA-256 或 null）；可选 `symbol`。代码变动导致 hash 不一致时该映射过期。
 - `nodes`：`id`、`kind`（physical/algorithm/code/stage）、`label`、`status`（observed/inferred/unconfirmed）、`evidence_ids`、`source_refs`；可选 `description`、`probe_status`、`source_origin`。
 - `edges`：`id`、`from`、`to`（node 或 data_object ID）、`relation`、`status`、`evidence_ids`；可选 `run_id`、`probe_status`、`source_origin`。静态引用使用 `possible_call`，实际调用只能使用有运行证据的 `observed_call`。
-- `data_objects`：`id`、`label`、`meaning`、`dtype`、`shape`、`ownership`、`status`、`evidence_ids`、`source_refs`；可选 `time_level`、`lifetime`、`probe_status`、`source_origin`。
+- `data_objects`：`id`、`label`、`meaning`、`dtype`、`shape`、`ownership`、`status`、`evidence_ids`、`source_refs`；可选 `time_level`、`lifetime`、`probe_status`、`source_origin`；三类流量字段必须严格分离：`theoretical_bytes`（公式估算理论字节量）、`instrumented_bytes` + `instrumented_bytes_status`（软件插桩/memcpy/MPI 消息量）、`measured_traffic_bytes` + `measured_traffic_status`（仅限 LIKWID/NCU/PMU 等硬件计数器实测 DRAM 流量）。未探测时数值必须为 `null`。
 - `claims`：`id`、`text`、`status`、`evidence_ids`；可选 `probe_status`、`source_origin`。
 - `runs`：`id`、`status`（planned/observed/failed）、`source_revision`、`command`、`working_directory`、`input_hash`、`environment`、`correctness`（pass/fail/unknown）；可选 `started_at`、`version_role`（native/annotated/optimized/experimental）、`version_id`、`run_track`（`clean_benchmark` / `profiling`）、`parallel_config`、`power_measurement`、`artifacts`、`perf_artifacts`。`profiling` 轨耗时不得冒充纯净基准时间。
 - `metrics`：`id`、`run_id`、`region_id`、`name`、`value`（有限实数或 `null`）、`unit`、`scope`、`method`、`quality`（`measured` / `estimated` / `not_probed` / `probe_failed` / `unverified`）、`evidence_ids`；可选 `probe_status`、`source_origin`。`not_probed`/`probe_failed`/`unverified` 时 `value` 必须为 `null`；`measured` 时必须为有限实数、关联已执行 run 与 `measurement` 证据，且 `source_origin` 不得为 `ai_hypothesis`/`theoretical_calculation`。
@@ -57,7 +57,7 @@
 - `versions`（v2.0）：受控版本记录数组，包含 `id`、`role`（native/annotated/experimental/optimized）、`path`、`source_revision`、`immutable`、`parent_version_id`、`description`、`created_at`、`evidence_ids`。
 - `optimization_ideas`（v2.0）：优化思路池数组，包含 `id`、`title`、`hypothesis`、`target_region_ids`、`expected_effect`、`source_origin`、`status`（proposed/planned/testing/validated/rejected）、`experiment_ids`、`evidence_ids`、`notes`。
 - `analysis_status`（v2.0）：各分析模块状态字典（如 `intake`、`background`、`hardware_research`、`hardware_probing`、`code_map`、`dataflow`、`performance`、`roofline`、`optimization`），每项含 `status`（`probeStatus`）、`summary`、`updated_at`。
-- `background`（v2.0）：科学背景多层次结构，含 `subject`（研究对象）、`real_world_context`（现实背景与应用）、`physical_model`（物理现象/物理量/相互作用）、`mathematical_model`（控制方程/模型假设/边界与初始条件）、`figures`（配图/示意图及来源标注）、`references`（文献与资料索引）、`online_research_status`。
+- `background`（v2.0）：科学背景多层次结构，含 `subject`（研究对象）、`real_world_context`（现实背景与应用）、`physical_model`（物理现象/物理量/相互作用）、`mathematical_model`（控制方程/模型假设/边界与初始条件）、`figures`（配图/示意图及来源标注）、`references`（文献与资料索引）、`search_channels`（可人为配置的联网资料查找渠道列表，支持按网站名称或网址配置）、`online_research_status`（仅真实联网抓取 `live_http` 可标 `probed`，本地离线快照 `local_snapshot` 标 `source_confirmed` 且不伪造 HTTP 状态码）。
 
 ## 证据与比较
 

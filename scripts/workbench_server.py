@@ -10,6 +10,12 @@ from idea_pool import add_idea, update_idea
 from project_config import load_project_config
 from render_viewer import render, render_incremental, write_html
 from version_manager import compare_versions, fork_version, restore_version
+from web_research import (
+    add_research_channel,
+    list_research_channels,
+    remove_research_channel,
+    toggle_research_channel,
+)
 
 
 def dispatch_request(workspace, method, path, body=None, source_root=None, report_output=None, api_base=None):
@@ -32,6 +38,8 @@ def dispatch_request(workspace, method, path, body=None, source_root=None, repor
                 return 200, "text/html; charset=utf-8", html.encode("utf-8")
             if path == "/api/state":
                 return _json_resp(200, {"analysis": load_analysis(workspace / "analysis.json"), "config": cfg})
+            if path == "/api/research/channels":
+                return _json_resp(200, {"ok": True, "channels": list_research_channels(workspace)})
             return _json_resp(404, {"error": "Not found"})
 
         if method == "POST":
@@ -75,6 +83,23 @@ def dispatch_request(workspace, method, path, body=None, source_root=None, repor
             if path == "/api/experiments/decide":
                 res = decide_experiment(workspace, payload["experiment_id"], payload["decision"], notes=payload.get("notes", ""))
                 return _json_resp(200, {"ok": True, "result": res})
+            if path == "/api/research/channels/add":
+                ch = add_research_channel(
+                    workspace,
+                    payload.get("site") or payload.get("url") or payload.get("name") or "",
+                    name=payload.get("name"),
+                    url=payload.get("url"),
+                    category=payload.get("category"),
+                    search_template=payload.get("search_url_template"),
+                    notes=payload.get("notes", ""),
+                )
+                return _json_resp(200, {"ok": True, "channel": ch, "channels": list_research_channels(workspace)})
+            if path == "/api/research/channels/toggle":
+                ch = toggle_research_channel(workspace, payload["id"], payload["enabled"])
+                return _json_resp(200, {"ok": True, "channel": ch, "channels": list_research_channels(workspace)})
+            if path == "/api/research/channels/remove":
+                rem = remove_research_channel(workspace, payload["id"])
+                return _json_resp(200, {"ok": True, "channels": rem})
             if path == "/api/rerender":
                 res = render_incremental(
                     workspace / "analysis.json", resolved_out,

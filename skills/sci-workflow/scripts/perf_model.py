@@ -84,7 +84,11 @@ def compute_roofline(data, run_id=None, precision=None, memory_level=None):
     ]
     flops = next((m["value"] for m in meas_metrics if m["name"].lower() in ("flops", "fp_ops", "total_flops")), None)
     app_gflops = next((m["value"] for m in meas_metrics if m["name"].lower() in ("app_gflops", "gflops", "achieved_gflops")), None)
-    dram_bytes = next((m["value"] for m in meas_metrics if m["name"].lower() in ("dram_bytes", "memory_bytes", "bytes_transferred")), None)
+    # Only accept hardware-counter DRAM/HBM traffic for Roofline (never theoretical or software-instrumented transfer counts)
+    dram_bytes = next(
+        (m["value"] for m in meas_metrics if m["name"].lower() in ("dram_bytes", "memory_bytes", "hbm_bytes", "dram_traffic_bytes")),
+        None,
+    )
     wall_s = next((m["value"] for m in meas_metrics if m["name"].lower() == "wall_time" and m["value"] > 0), None)
     ai = next((m["value"] for m in meas_metrics if m["name"].lower() in ("arithmetic_intensity", "ai")), None)
 

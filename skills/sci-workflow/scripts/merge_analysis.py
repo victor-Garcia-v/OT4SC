@@ -132,6 +132,8 @@ def merge_analysis(base, patch, source_root=None, update_existing=False):
         for bg_bucket in ("figures", "references"):
             if bg_bucket in patch["background"]:
                 _merge_id_list(bg.setdefault(bg_bucket, []), patch["background"][bg_bucket], f"background.{bg_bucket}", global_ids, update_existing)
+        if "search_channels" in patch["background"]:
+            bg["search_channels"] = copy.deepcopy(patch["background"]["search_channels"])
         if "online_research_status" in patch["background"]:
             bg["online_research_status"] = patch["background"]["online_research_status"]
         if "extensions" in patch["background"] and isinstance(patch["background"]["extensions"], dict):

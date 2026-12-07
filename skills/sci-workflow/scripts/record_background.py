@@ -56,7 +56,8 @@ def generate_schematic_svg(output_path, title, layers, attribution="原理示意
     width = 760
     box_w = width - 120
     gap = 24
-    top = 56
+    title_lines = _wrap_svg_lines(title, 62)
+    top = 34 + len(title_lines) * 24 + 8
     colors = [("#e8f4fd", "#2d6ca2"), ("#eef6ec", "#4f8a5b"), ("#f3effa", "#7859a8"), ("#fff4e5", "#c47a27")]
 
     laid_out = []
@@ -71,10 +72,15 @@ def generate_schematic_svg(output_path, title, layers, attribution="原理示意
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
         '<rect width="100%" height="100%" fill="#fafcfe" rx="10"/>',
-        f'<text x="{width // 2}" y="32" text-anchor="middle" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="18" font-weight="700" fill="#132d46">{escape(title)}</text>',
+    ]
+    for ti, tline in enumerate(title_lines):
+        parts.append(
+            f'<text x="{width // 2}" y="{30 + ti * 24}" text-anchor="middle" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="17" font-weight="700" fill="#132d46">{escape(tline)}</text>'
+        )
+    parts.extend([
         '<defs><marker id="bg-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">',
         '<path d="M 0 0 L 10 5 L 0 10 z" fill="#4b6584"/></marker></defs>',
-    ]
+    ])
     for idx, y, box_h, heading, d_lines in laid_out:
         fill, stroke = colors[idx % len(colors)]
         parts.append(f'<rect x="60" y="{y}" width="{box_w}" height="{box_h}" rx="8" fill="{fill}" stroke="{stroke}" stroke-width="2"/>')

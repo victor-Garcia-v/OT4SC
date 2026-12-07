@@ -354,12 +354,16 @@ def validate(data, source_root=None):
             if item.get("raw_log"):
                 _check_rel_path(f"{item['id']}.raw_log", item["raw_log"])
 
-    # v2.0 data_object measured traffic null policy
+    # v2.0 data_object 3-way traffic separation (theoretical vs instrumented vs hardware measured)
     for dobj in data["data_objects"]:
         t_status = dobj.get("measured_traffic_status")
         t_val = dobj.get("measured_traffic_bytes")
         if t_status in UNPROBED_STATUSES and t_val is not None:
             errors.append(f"{dobj['id']}: unprobed measured_traffic_bytes must be null")
+        i_status = dobj.get("instrumented_bytes_status")
+        i_val = dobj.get("instrumented_bytes")
+        if i_status in UNPROBED_STATUSES and i_val is not None:
+            errors.append(f"{dobj['id']}: unprobed instrumented_bytes must be null")
 
     # v2.0 numerical_model validation
     num_model = data.get("numerical_model")
