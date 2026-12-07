@@ -1,20 +1,26 @@
 ---
 name: sci-background-research
-description: 根据科学计算题面、代码上下文和资料解释现实问题、物理假设与模型背景，提供可追溯引用。用于背景理解与文献检索，不负责证明代码实际执行行为。
+description: 识别科学计算研究对象，开展联网资料研究，按现实问题、物理模型、数学模型多层次组织并生成带配图与文献溯源的科学背景可视化模块。
 ---
 
-# 科学背景与资料研究
+# 科学背景联网研究与可视化
 
-先读 [数据契约](references/data-contract.md)。维护 document/user 类型 evidence、physical 节点、claims 和 gaps。
+先读 [数据契约](references/data-contract.md)。维护 `background` 多层次结构、`document`/`user` 类型 `evidence`、`physical` 节点、`claims`、`analysis_status.background` 与 `gaps`。
 
-## 方法
+> **验收目标**：即使用户此前不了解该科学领域，也能够通过本模块理解程序为什么需要进行这些计算。
 
-- 接收当前赛题项目路径后，**自主查找资料**（不假设必须存在 README）：按“README → 赛题规则/文档/论文引用 → 目录结构、文件名与最小必要源码片段”顺序识别研究对象，不在此阶段展开详细代码执行分析。
-- 将问题拆成现实系统、待求量、空间/时间尺度、驱动与边界条件、模型假设和适用范围。若问题不属于物理系统，可对应数学、统计或计算模型解释，不强加物理叙事。
-- 优先使用用户资料、对应版本的官方文档和原始论文；外部搜索可用时进行针对性检索与交叉验证，不可用时明确说明尚未联网检索，绝不伪造来源。
-- 面向**不了解该科学领域的计算机专业开发者**组织语言：控制术语密度、不写长篇学术综述；确有帮助且环境支持时可生成一张辅助解释图（`illustration.png`）。
-- 对核心方程、假设和算法来源记录可定位的 URL/文献题名、章节、版本或页码；无法从资料或代码判断的解释标 inferred/unconfirmed。
+## 九步研究与组织流程
+
+1. **研究对象识别（04.01）**：按“赛题规则/原文 → README/文档 → 论文/参考资料 → 目录结构、文件名与最小必要源码片段”顺序确认程序研究的科学问题，不在此阶段展开详细代码执行分析。
+2. **联网资料研究（04.02）**：外部搜索可用时，主动搜集权威论文、教材、官方文档和技术背景资料并交叉验证（`online_research_status = "probed"`，`source_origin = "official_doc"`）；联网不可用时如实标为 `not_probed` 或 `source_confirmed` 并写入 `gaps`，绝不伪造来源。
+3. **现实背景解释（04.03）**：面向计算机专业开发者，用通俗语言解释程序模拟的现实问题、应用场景以及**“为什么需要这些计算”**（`background.real_world_context.why_compute`）。
+4. **物理知识解释（04.04）**：梳理涉及的物理现象（`phenomena`）、核心物理量表（`quantities`：符号/名称/单位/含义）与相互作用（`interactions`）。非物理系统可对应数学、统计或计算模型，不强加物理叙事。
+5. **数学模型介绍（04.05）**：梳理控制方程（`governing_equations`：名称/表达式/含义）、模型假设（`assumptions`）、边界条件（`boundary_conditions`）和初始条件（`initial_conditions`）。
+6. **科学背景配图（04.06）**：优先获取具有实际解释意义的权威科学图片并记录出处；或调用 `scripts/record_background.py --generate-schematic` 生成明确标注“原理示意图（非实验实拍图）”的矢量 SVG 图，归档至 `background_root`（默认 `analysis/background/`）。
+7. **多层次知识组织（04.07）**：严格按 **现实问题 → 物理模型 → 数学模型 → 数值计算目标** 由浅入深组织，控制术语密度。
+8. **背景可视化页面（04.08）**：通过 `scripts/record_background.py` 写入 `analysis.json` 与 `BACKGROUND_REPORT.md`，再由 `scripts/render_viewer.py --asset-root <analysis目录>` 渲染图文结合、可展开阅读的科学背景模块。
+9. **文献与证据管理（04.09）**：在 `background.references[]` 与 `background.figures[]` 中完整记录资料来源、作者/机构、引用位置（URL/章节/页码）、图片来源标注（`source_attribution`）与适用范围（`scope`），全部关联至 `evidence_ids`。
 
 ## 交付
 
-按需输出可读的 `analysis/01_background/report.md`（文末集中附参考与衍生链接）及对应 `analysis.json` 实体：形成“现实问题/研究目标 → 假设 → 控制关系 → 待求量”的说明与概念图节点，给关键结论关联 evidence_ids。将文献结论与本地实现事实分别记录；需要解释离散与迭代时交接给数值方法功能。
+交付 `analysis.json` 中的完整 `background` 结构、`analysis/background/BACKGROUND_REPORT.md`、带明确标注的配图/原理图文件以及可展开浏览的离线 HTML 背景模块。将文献结论与本地实现事实分开记录，需要解释离散与迭代时交接给 `sci-numerical-method`。

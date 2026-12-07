@@ -19,7 +19,17 @@ from init_project import initialize
 from install_skills import install
 from link_perf_opt import link_perf_and_optimization
 from merge_analysis import merge_analysis
+from migrate_analysis import migrate_v1_to_v2
 from package_toolkit import build_zip
+from project_config import (
+    CONFIG_FILENAME,
+    assert_safe_delete_target,
+    assert_safe_write_target,
+    build_project_config,
+    load_project_config,
+    validate_path_safety,
+)
+from record_background import record_background
 from render_viewer import render, write_html
 from run_and_record import run_and_record
 from validate_analysis import validate
@@ -237,14 +247,14 @@ class FrameworkTests(unittest.TestCase):
     def test_install_is_repeatable_preflights_collisions_and_supports_force_upgrade(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             destination = Path(directory) / "skills"
-            self.assertEqual(install(destination), 11)
-            self.assertEqual(install(destination), 11)
+            self.assertEqual(install(destination), 14)
+            self.assertEqual(install(destination), 14)
             protected = destination / "sci-workflow/SKILL.md"
             protected.write_text("existing custom version", encoding="utf-8")
             with self.assertRaises(FileExistsError):
                 install(destination)
             self.assertEqual(protected.read_text(encoding="utf-8"), "existing custom version")
-            self.assertEqual(install(destination, force=True), 11)
+            self.assertEqual(install(destination, force=True), 14)
             self.assertNotEqual(protected.read_text(encoding="utf-8"), "existing custom version")
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             destination = Path(directory) / "skills"
@@ -621,6 +631,236 @@ class FrameworkTests(unittest.TestCase):
             data["experiments"][0]["correctness"] = "unknown"
             data["experiments"][0]["outcome"] = "inconclusive"
             self.assertTrue(any("user_decision=accepted" in e for e in validate(data)))
+
+    def test_v2_unprobed_null_policy_and_source_origin_separation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ws = Path(directory) / "v2-unprobed"
+            analysis_path = initialize(ws, "Unprobed Policy Case", source_revision="rev-v2")
+            data = load_analysis(analysis_path)
+            self.assertEqual(data["schema_version"], "2.0")
+            self.assertEqual(validate(data), [])
+
+            # 1) Unprobed metric with null value is valid; with 0 is rejected.
+            data["runs"].append({
+                "id": "run-prof", "status": "observed", "source_revision": "rev-v2",
+                "command": "./solver", "working_directory": ".", "input_hash": None,
+                "environment": {}, "correctness": "pass", "run_track": "profiling",
+            })
+            data["evidence"].append({
+                "id": "ev-prof", "kind": "measurement", "source_origin": "actual_probe",
+                "locator": "performance/run-prof/perf.txt", "scope": "perf stat", "run_id": "run-prof",
+            })
+            data["metrics"].append({
+                "id": "m-unprobed", "run_id": "run-prof", "region_id": None,
+                "name": "LLC-load-misses", "value": None, "unit": "count",
+                "scope": "whole run", "method": "perf stat",
+                "quality": "probe_failed", "probe_status": "probe_failed",
+                "source_origin": "actual_probe", "evidence_ids": ["ev-prof"],
+            })
+            self.assertEqual(validate(data), [])
+
+            data["metrics"][0]["value"] = 0.0
+            self.assertTrue(any("must have null value" in e for e in validate(data)))
+            data["metrics"][0]["value"] = None
+
+            # 2) AI hypothesis / theoretical calculation cannot masquerade as measured/probed.
+            data["metrics"].append({
+                "id": "m-fake-measured", "run_id": "run-prof", "region_id": None,
+                "name": "app_gflops", "value": 120.5, "unit": "GFLOP/s",
+                "scope": "whole run", "method": "guess",
+                "quality": "measured", "probe_status": "measured",
+                "source_origin": "ai_hypothesis", "evidence_ids": ["ev-prof"],
+            })
+            self.assertTrue(any("cannot have source_origin=ai_hypothesis" in e for e in validate(data)))
+            data["metrics"].pop()
+
+            data["hardware"]["probing"].append({
+                "id": "hw-bad-probe", "component": "cpu", "name": "CPU 实测算力",
+                "value": 800.0, "unit": "GFLOP/s", "probe_status": "probed",
+                "source_origin": "theoretical_calculation", "evidence_ids": ["ev-prof"],
+            })
+            self.assertTrue(any("hardware.probing cannot contain" in e for e in validate(data)))
+            data["hardware"]["probing"].clear()
+            atomic_write_json(analysis_path, data)
+
+            # 3) ingest_perf with record_unprobed=True records <not supported> as null + probe_failed.
+            perf_txt = Path(directory) / "tier2-unp.txt"
+            perf_txt.write_text(
+                "    2,000,000,000      cycles\n"
+                "    <not supported>    LLC-load-misses\n",
+                encoding="utf-8",
+            )
+            ingest_perf(ws, "run-prof", perf_txt, tier="tier2", record_unprobed=True)
+            updated = load_analysis(analysis_path)
+            self.assertEqual(validate(updated), [])
+            llc = next(m for m in updated["metrics"] if m["name"] == "LLC-load-misses")
+            self.assertIsNone(llc["value"])
+            self.assertEqual(llc["quality"], "probe_failed")
+
+    def test_migrate_v1_to_v2_preserves_data_without_fabrication(self):
+        self.assertEqual(self.data["schema_version"], "1.0")
+        migrated = migrate_v1_to_v2(self.data)
+        self.assertEqual(migrated["schema_version"], "2.0")
+        self.assertEqual(validate(migrated, self.example), [])
+        self.assertEqual(migrated["hardware"]["research"], [])
+        self.assertEqual(migrated["hardware"]["probing"], [])
+        self.assertEqual(migrated["hardware"]["roofline_status"], "insufficient_data")
+        self.assertEqual(migrated["analysis_status"]["hardware_probing"]["status"], "not_probed")
+        self.assertEqual(migrated["analysis_status"]["roofline"]["status"], "insufficient_data")
+        self.assertEqual(migrated["runs"], [])
+        self.assertEqual(migrated["metrics"], [])
+
+    def test_project_config_unified_roots_and_path_safety(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            proj = root / "my-hpc-problem"
+            (proj / "src").mkdir(parents=True)
+            (proj / "src" / "main.py").write_text("print('ok')\n", encoding="utf-8")
+            custom_versions = root / "external-versions"
+            custom_opt = root / "external-opt"
+
+            analysis_path = initialize(
+                proj / "analysis",
+                "HPC Problem",
+                project_root=proj,
+                versions_root=custom_versions,
+                optimization_root=custom_opt,
+                source_revision="git-abc123",
+            )
+            cfg_file = proj / CONFIG_FILENAME
+            self.assertTrue(cfg_file.is_file())
+            cfg = load_project_config(proj / "analysis")
+            self.assertIsNotNone(cfg)
+            self.assertEqual(Path(cfg["paths"]["versions_root"]), custom_versions.resolve())
+            self.assertEqual(Path(cfg["paths"]["optimization_root"]), custom_opt.resolve())
+            for expected_dir in (
+                proj / "analysis/background",
+                proj / "analysis/hardware/research",
+                proj / "analysis/hardware/probing",
+                proj / "analysis/physical",
+                proj / "analysis/code",
+                proj / "analysis/dataflow",
+                proj / "analysis/performance",
+                proj / "analysis/ideas",
+                custom_versions / "native",
+                custom_versions / "annotated",
+                custom_versions / "experimental",
+                custom_versions / "optimized",
+                custom_opt,
+                proj / "build",
+            ):
+                self.assertTrue(expected_dir.is_dir(), f"Missing directory: {expected_dir}")
+            self.assertTrue((custom_versions / "native/MANIFEST.json").is_file())
+
+            # Path safety checks: block writing into source_root or native, block unsafe deletes.
+            with self.assertRaises(ValueError):
+                assert_safe_write_target(cfg, proj / "src/main.py")
+            with self.assertRaises(ValueError):
+                assert_safe_write_target(cfg, custom_versions / "native/main.py")
+            with self.assertRaises(ValueError):
+                assert_safe_delete_target(cfg, proj / "src")
+            with self.assertRaises(ValueError):
+                assert_safe_delete_target(cfg, custom_versions / "native")
+
+            unsafe_cfg = build_project_config(proj, source_root=proj / "src", optimization_root=proj / "src")
+            self.assertTrue(validate_path_safety(unsafe_cfg))
+
+            # Problem rules management with allowed optimization scope & runtime limits.
+            prob_doc = proj / "problem.md"
+            prob_doc.write_text("# 赛题\n允许修改 solver.c，禁止降精度至 FP16。\n", encoding="utf-8")
+            generate_problem_rules(
+                proj / "analysis", prob_doc, series="ASC", task_type="scientific_app",
+                allow_source_modification=True, allow_mixed_precision=False,
+                allowed_optimization_scope=["OpenMP 并行化", "缓存分块"],
+                runtime_limits={"max_runtime_s": 600},
+            )
+            data = load_analysis(analysis_path)
+            self.assertEqual(validate(data), [])
+            cp = data["project"]["competition_profile"]
+            self.assertIs(cp["allow_source_modification"], True)
+            self.assertIs(cp["allow_mixed_precision"], False)
+            self.assertEqual(cp["runtime_limits"]["max_runtime_s"], 600)
+
+    def test_background_research_schematic_and_viewer_rendering(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proj = Path(directory) / "heat-project"
+            (proj / "src").mkdir(parents=True)
+            analysis_path = initialize(proj / "analysis", "二维热传导求解器", project_root=proj)
+
+            bg_payload = {
+                "evidence": [{
+                    "id": "ev-bg-textbook",
+                    "kind": "document",
+                    "source_origin": "official_doc",
+                    "locator": "Incropera Fundamentals of Heat and Mass Transfer Ch.2",
+                    "scope": "热传导物理规律与傅里叶定律背景",
+                }],
+                "background": {
+                    "online_research_status": "probed",
+                    "subject": {
+                        "title": "二维稳态与瞬态热传导模拟",
+                        "domain": "计算传热学 / 偏微分方程",
+                        "summary": "模拟芯片或金属平板内部热量随空间与时间的扩散分布。",
+                        "probe_status": "source_confirmed",
+                        "source_origin": "official_doc",
+                        "evidence_ids": ["ev-bg-textbook"],
+                    },
+                    "real_world_context": {
+                        "summary": "在芯片散热设计中，需要预测高功耗核心周边的稳态温度场以避免过热损坏。",
+                        "why_compute": "复杂几何与非均匀热源下无法写出解析温度公式，必须将空间离散成网格并反复迭代求解。",
+                        "applications": ["芯片热管理", "航空发动机叶片冷却"],
+                        "probe_status": "source_confirmed",
+                        "source_origin": "official_doc",
+                        "evidence_ids": ["ev-bg-textbook"],
+                    },
+                    "physical_model": {
+                        "summary": "热量从高温区自发流向低温区，单位面积热流密度与温度梯度成正比。",
+                        "phenomena": ["热传导（Fourier 扩散）", "热源生热"],
+                        "quantities": [
+                            {"symbol": "T", "name": "温度", "unit": "K", "meaning": "空间各点的热力学温度"},
+                            {"symbol": "k", "name": "导热系数", "unit": "W/(m·K)", "meaning": "材料导热能力"},
+                        ],
+                        "interactions": ["相邻网格单元之间通过温度差交换热通量"],
+                        "probe_status": "source_confirmed",
+                        "source_origin": "official_doc",
+                        "evidence_ids": ["ev-bg-textbook"],
+                    },
+                    "mathematical_model": {
+                        "summary": "由能量守恒与傅里叶定律联立得到泊松/拉普拉斯偏微分方程。",
+                        "governing_equations": [
+                            {"name": "稳态热传导方程", "expression": "-k * nabla^2(T) = q", "meaning": "净导出热量等于内部热源产热率"},
+                        ],
+                        "assumptions": ["材料各向同性", "导热系数 k 为常数"],
+                        "boundary_conditions": ["四周边界维持恒定温度（Dirichlet 边界）"],
+                        "initial_conditions": ["初始场 T=0 作为迭代初值"],
+                        "probe_status": "source_confirmed",
+                        "source_origin": "official_doc",
+                        "evidence_ids": ["ev-bg-textbook"],
+                    },
+                    "references": [{
+                        "id": "ref-heat-book",
+                        "title": "Fundamentals of Heat and Mass Transfer",
+                        "authors_or_org": "Incropera et al.",
+                        "locator": "Chapter 2, Fourier's Law",
+                        "scope": "连续介质热传导方程与边界条件定义",
+                        "source_origin": "official_doc",
+                        "evidence_ids": ["ev-bg-textbook"],
+                    }],
+                },
+            }
+            _, report_md = record_background(proj / "analysis", bg_payload, generate_schematic=True)
+            self.assertTrue(report_md.is_file())
+            self.assertTrue((proj / "analysis/background/schematic_overview.svg").is_file())
+
+            data = load_analysis(analysis_path)
+            self.assertEqual(validate(data), [])
+            html = render(data, asset_root=proj / "analysis")
+            self.assertIn("renderBackgroundSection", html)
+            self.assertIn("renderHardwareStatusSection", html)
+            self.assertIn("data:image/svg+xml;base64,", html)
+            self.assertIn("未查证", html)
+            self.assertIn("未探测", html)
+            self.assertIn("数据不足，不生成", html)
 
 
 if __name__ == "__main__":

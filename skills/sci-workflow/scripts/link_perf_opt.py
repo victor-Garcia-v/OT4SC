@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 
 from analysis_io import atomic_write_json, load_analysis, validate_relative_source_path
+from project_config import load_project_config
 from validate_analysis import validate
 
 
@@ -104,7 +105,9 @@ def link_perf_and_optimization(workspace, experiment_id, perf_refs, opt_files, r
 ## 3. Perf → 优化因果说明
 {experiment.get('notes') or '待补充具体热点分析与优化假设。'}
 """
-    card_path = _atomic_write_text(workspace / "experiments" / experiment["id"] / "PERF_OPT_LINK.md", card)
+    cfg = load_project_config(workspace)
+    exp_base = Path(cfg["paths"]["experiments_root"]).resolve() if cfg else (workspace / "experiments")
+    card_path = _atomic_write_text(exp_base / experiment["id"] / "PERF_OPT_LINK.md", card)
     return card_path
 
 

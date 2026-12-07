@@ -1,0 +1,4 @@
+interface:
+  display_name: "版本快照与演化管理"
+  short_description: "管理六类不可变版本快照、演化树、非破坏性恢复、分支分叉与五维对比"
+  default_prompt: "使用 $sci-version-management 创建不可变快照、执行五维版本对比或从指定历史版本安全创建新分支。"

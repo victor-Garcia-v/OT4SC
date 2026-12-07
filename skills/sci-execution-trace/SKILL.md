@@ -16,6 +16,7 @@ description: 在指定科学计算输入和环境下采集或分析实际执行�
 - 失败运行仍保存日志和已发生事件，状态标 failed。未采集到的步骤标未知，不能补全为确定轨迹。
 - 对运行中观测的边记录 run_id，并通过 evidence_ids 关联该 run 的 runtime/measurement 证据。源码顺序推断不能替代该证据。
 
-## 交付
+## 交付与脚本支撑
 
-交付指定 run 的阶段顺序、条件/分支、事件或采样覆盖范围、计时及未覆盖项。图中明确区分“本次观测”“静态可能”和“推断”。若没有运行条件，可提供采集方案但不能交付伪造的运行结果。
+- 对 Python 科学计算目标，可直接调用 `python scripts/analyze_code_and_dataflow.py trace-python --workspace <analysis目录> --run-id <run-id> --script <入口脚本>` 采集真实调用次数、时间线事件、动态 `observed_call` 边与静/动态路径差异，结果绑定到 `execution_trace`、`runs[]` 与 `stage` 节点。
+- 插桩版本须在独立 `annotated` 版本目录中进行，严禁修改原始 `native` 源码。未经动态探测的执行次数与耗时严格标为 `not_probed`。

@@ -16,6 +16,7 @@ description: 整理科学计算项目的源码版本、配置、运行日志、�
 - 报告引用的文件必须存在或明确标记外部/缺失。源码位置失效、输入变化或配置漂移时更新受影响结论的状态。
 - 先读取现有 analysis.json，按 ID 合并再原子写入；不重编号、不覆盖其他功能记录。归档整理不隐含删除原文件、提交或推送远程仓库。
 
-## 交付
+## 交付与脚本支撑
 
-输出按问题组织的实验索引：为何做、改了什么、如何复跑、数值是否正确、性能是否有收益、仍缺什么。区分事实记录与解释，给后续分析留下明确的源文件和运行关联。
+- 配合 `scripts/run_and_record.py`、`scripts/experiment_runner.py` 与 `scripts/version_manager.py` 维护实验唯一 ID、命令与环境配置、原始日志、重复实验统计、失败原因、独立 `EXPERIMENT_REPORT.md` 以及 `experiment_runner.py reproduce` 一键复现入口。
+- 版本管理保存程序与分析快照，实验管理保存运行与验证过程，两者通过 `parent_version_id`、`candidate_version_id`、`idea_id` 和 `run_id` 双向关联。

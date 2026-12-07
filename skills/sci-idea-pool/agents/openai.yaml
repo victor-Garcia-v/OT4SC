@@ -1,0 +1,4 @@
+interface:
+  display_name: "优化思路池管理"
+  short_description: "管理用户与AI协同的优化思路池，支持文档提取、去重合并与实验反馈"
+  default_prompt: "使用 $sci-idea-pool 管理、提取或检索本项目的优化思路池，并严格将预期收益标为待验证假设。"

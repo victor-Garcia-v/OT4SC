@@ -1,0 +1,293 @@
+"""Unified root path configuration (project.config.json) and path safety guardrails for OT4SC."""
+import argparse
+from datetime import datetime, timezone
+from pathlib import Path
+
+from analysis_io import atomic_write_json, load_analysis
+
+CONFIG_SCHEMA_VERSION = "1.0"
+CONFIG_FILENAME = "project.config.json"
+
+ANALYSIS_SUBDIRS = (
+    "background",
+    "hardware/research",
+    "hardware/probing",
+    "physical",
+    "code",
+    "dataflow",
+    "performance",
+    "ideas",
+    "runs",
+    "experiments",
+    "reports",
+)
+
+VERSION_SUBDIRS = ("native", "annotated", "experimental", "optimized")
+
+
+def _resolve_path(base, value):
+    path = Path(value)
+    if not path.is_absolute():
+        path = Path(base) / path
+    return path.resolve()
+
+
+def _paths_overlap(a, b):
+    a, b = Path(a).resolve(), Path(b).resolve()
+    return a == b or a.is_relative_to(b) or b.is_relative_to(a)
+
+
+def build_project_config(
+    project_root,
+    project_name=None,
+    source_root=None,
+    toolkit_root=None,
+    analysis_root=None,
+    versions_root=None,
+    optimization_root=None,
+    performance_root=None,
+    build_root=None,
+    references_root=None,
+    runs_root=None,
+    experiments_root=None,
+    reports_root=None,
+):
+    """Build a normalized project.config.json dict from explicit or default paths (Appendix A compatible)."""
+    proj = Path(project_root).resolve()
+    src = _resolve_path(proj, source_root) if source_root else (proj / "src").resolve()
+    toolkit = _resolve_path(proj, toolkit_root) if toolkit_root else (proj / "OT4SC").resolve()
+    analysis = _resolve_path(proj, analysis_root) if analysis_root else (proj / "analysis").resolve()
+    versions = _resolve_path(proj, versions_root) if versions_root else (proj / "versions").resolve()
+    opt = _resolve_path(proj, optimization_root) if optimization_root else (versions / "optimized").resolve()
+    perf = _resolve_path(proj, performance_root) if performance_root else (analysis / "performance").resolve()
+    build = _resolve_path(proj, build_root) if build_root else (proj / "build").resolve()
+    refs = _resolve_path(proj, references_root) if references_root else (proj / "references").resolve()
+    runs = _resolve_path(proj, runs_root) if runs_root else (analysis / "runs").resolve()
+    exps = _resolve_path(proj, experiments_root) if experiments_root else (analysis / "experiments").resolve()
+    reports = _resolve_path(proj, reports_root) if reports_root else (analysis / "reports").resolve()
+    ideas = (analysis / "ideas").resolve()
+
+    config = {
+        "config_version": CONFIG_SCHEMA_VERSION,
+        "project_name": project_name or proj.name,
+        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "paths": {
+            "project_root": str(proj),
+            "source_root": str(src),
+            "toolkit_root": str(toolkit),
+            "analysis_root": str(analysis),
+            "versions_root": str(versions),
+            "version_root": str(versions),
+            "optimization_root": str(opt),
+            "performance_root": str(perf),
+            "build_root": str(build),
+            "references_root": str(refs),
+            "runs_root": str(runs),
+            "run_root": str(runs),
+            "experiments_root": str(exps),
+            "experiment_root": str(exps),
+            "reports_root": str(reports),
+            "report_root": str(reports),
+            "background_root": str((analysis / "background").resolve()),
+            "hardware_research_root": str((analysis / "hardware" / "research").resolve()),
+            "hardware_probing_root": str((analysis / "hardware" / "probing").resolve()),
+            "physical_root": str((analysis / "physical").resolve()),
+            "code_root": str((analysis / "code").resolve()),
+            "dataflow_root": str((analysis / "dataflow").resolve()),
+            "ideas_root": str(ideas),
+            "idea_root": str(ideas),
+            "version_dirs": {
+                role: str((versions / role).resolve()) for role in VERSION_SUBDIRS
+            },
+        },
+        "safety": {
+            "protect_source_root": True,
+            "native_immutable": True,
+            "allow_unmanaged_opt_dirs": False,
+        },
+    }
+    return config
+
+
+def validate_path_safety(config):
+    """Return a list of path safety violations to prevent overwriting source_root or native baseline."""
+    errors = []
+    paths = config.get("paths") or {}
+    required_keys = (
+        "project_root", "source_root", "analysis_root", "versions_root",
+        "optimization_root", "performance_root", "build_root",
+        "runs_root", "experiments_root", "reports_root",
+    )
+    for key in required_keys:
+        if not paths.get(key):
+            errors.append(f"Missing required path in project.config.json: {key}")
+    if errors:
+        return errors
+
+    proj = Path(paths["project_root"]).resolve()
+    src = Path(paths["source_root"]).resolve()
+    analysis = Path(paths["analysis_root"]).resolve()
+    versions = Path(paths["versions_root"]).resolve()
+    opt = Path(paths["optimization_root"]).resolve()
+    build = Path(paths["build_root"]).resolve()
+    native_dir = Path((paths.get("version_dirs") or {}).get("native") or (versions / "native")).resolve()
+
+    # Never allow optimization/build/versions/analysis to equal source_root
+    for label, candidate in (
+        ("optimization_root", opt),
+        ("versions_root", versions),
+        ("build_root", build),
+        ("analysis_root", analysis),
+    ):
+        if candidate == src:
+            errors.append(f"Unsafe path collision: {label} ({candidate}) must not equal source_root ({src})")
+
+    # If source_root is a dedicated subdirectory (not project_root itself), forbid overlap with writable roots
+    if src != proj:
+        for label, candidate in (
+            ("optimization_root", opt),
+            ("versions_root", versions),
+            ("build_root", build),
+            ("analysis_root", analysis),
+        ):
+            if _paths_overlap(src, candidate):
+                errors.append(
+                    f"Unsafe path overlap: {label} ({candidate}) overlaps protected source_root ({src})"
+                )
+
+    # Protect immutable native version directory from optimization or build outputs
+    for label, candidate in (("optimization_root", opt), ("build_root", build)):
+        if _paths_overlap(native_dir, candidate):
+            errors.append(
+                f"Unsafe path overlap: {label} ({candidate}) overlaps immutable native directory ({native_dir})"
+            )
+
+    return errors
+
+
+def assert_safe_write_target(config, target_path, allowed_root_key=None):
+    """Verify target_path does not overwrite protected source_root or immutable native baseline."""
+    paths = config.get("paths") or {}
+    target = Path(target_path).resolve()
+    proj = Path(paths["project_root"]).resolve()
+    src = Path(paths["source_root"]).resolve()
+    versions = Path(paths["versions_root"]).resolve()
+    native_dir = Path((paths.get("version_dirs") or {}).get("native") or (versions / "native")).resolve()
+
+    if src != proj and (target == src or target.is_relative_to(src)):
+        raise ValueError(f"Refusing to write inside protected source_root: {target}")
+    if target == native_dir or target.is_relative_to(native_dir):
+        raise ValueError(f"Refusing to write inside immutable native version directory: {target}")
+
+    if allowed_root_key:
+        allowed_root = Path(paths[allowed_root_key]).resolve()
+        if target != allowed_root and not target.is_relative_to(allowed_root):
+            raise ValueError(
+                f"Write target {target} is outside configured {allowed_root_key} ({allowed_root})"
+            )
+    return target
+
+
+def assert_safe_delete_target(config, target_path):
+    """Prevent accidental deletion of project_root, source_root, versions_root, or native baseline."""
+    paths = config.get("paths") or {}
+    target = Path(target_path).resolve()
+    protected = [
+        ("project_root", Path(paths["project_root"]).resolve()),
+        ("source_root", Path(paths["source_root"]).resolve()),
+        ("versions_root", Path(paths["versions_root"]).resolve()),
+        ("analysis_root", Path(paths["analysis_root"]).resolve()),
+        ("native_version_dir", Path((paths.get("version_dirs") or {}).get("native") or (Path(paths["versions_root"]) / "native")).resolve()),
+    ]
+    for label, prot in protected:
+        if target == prot or prot.is_relative_to(target):
+            raise ValueError(f"Refusing to delete protected directory ({label}): {target}")
+        if label in ("source_root", "native_version_dir") and label != "project_root":
+            if prot != Path(paths["project_root"]).resolve() and target.is_relative_to(prot):
+                raise ValueError(f"Refusing to delete inside protected directory ({label}): {target}")
+    return target
+
+
+def find_project_config(start_path):
+    """Locate project.config.json starting from a workspace or project directory."""
+    current = Path(start_path).resolve()
+    if current.is_file():
+        current = current.parent
+    for candidate in (current / CONFIG_FILENAME, current.parent / CONFIG_FILENAME):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def load_project_config(path_or_dir):
+    """Load and safety-check project.config.json from a file or directory."""
+    target = Path(path_or_dir).resolve()
+    config_file = target if target.is_file() else find_project_config(target)
+    if not config_file or not config_file.is_file():
+        return None
+    config = load_analysis(config_file)
+    errors = validate_path_safety(config)
+    if errors:
+        raise ValueError("Invalid project.config.json:\n" + "\n".join(errors))
+    return config
+
+
+def save_project_config(config, config_path):
+    """Validate safety and atomically persist project.config.json."""
+    errors = validate_path_safety(config)
+    if errors:
+        raise ValueError("Unsafe project.config.json:\n" + "\n".join(errors))
+    return atomic_write_json(config_path, config)
+
+
+def ensure_workspace_directories(config):
+    """Create all configured analysis, version, and engineering directories."""
+    paths = config["paths"]
+    analysis_root = Path(paths["analysis_root"])
+    analysis_root.mkdir(parents=True, exist_ok=True)
+    for sub in ANALYSIS_SUBDIRS:
+        (analysis_root / sub).mkdir(parents=True, exist_ok=True)
+    for key in ("versions_root", "optimization_root", "performance_root", "build_root", "runs_root", "experiments_root", "reports_root"):
+        Path(paths[key]).mkdir(parents=True, exist_ok=True)
+    for role_dir in (paths.get("version_dirs") or {}).values():
+        Path(role_dir).mkdir(parents=True, exist_ok=True)
+    index_file = Path(paths["versions_root"]) / "index.json"
+    if not index_file.exists():
+        atomic_write_json(index_file, {"schema_version": "1.0", "versions": [], "rollback_logs": []})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--project-root", type=Path, required=True, help="Scientific computing project root")
+    parser.add_argument("--name", help="Project name")
+    parser.add_argument("--source-root", type=Path, help="Original source directory (default: <project-root>/src)")
+    parser.add_argument("--analysis-root", type=Path, help="Analysis artifacts root (default: <project-root>/analysis)")
+    parser.add_argument("--versions-root", type=Path, help="Version management root (default: <project-root>/versions)")
+    parser.add_argument("--optimization-root", type=Path, help="Optimization files root (default: <versions-root>/optimized)")
+    parser.add_argument("--performance-root", type=Path, help="Performance artifacts root (default: <analysis-root>/performance)")
+    parser.add_argument("--build-root", type=Path, help="Build outputs root (default: <project-root>/build)")
+    parser.add_argument("--references-root", type=Path, help="References root (default: <project-root>/references)")
+    parser.add_argument("--create-dirs", action="store_true", help="Also create all configured directories")
+    args = parser.parse_args()
+    try:
+        cfg = build_project_config(
+            args.project_root,
+            project_name=args.name,
+            source_root=args.source_root,
+            analysis_root=args.analysis_root,
+            versions_root=args.versions_root,
+            optimization_root=args.optimization_root,
+            performance_root=args.performance_root,
+            build_root=args.build_root,
+            references_root=args.references_root,
+        )
+        cfg_path = save_project_config(cfg, Path(args.project_root).resolve() / CONFIG_FILENAME)
+        if args.create_dirs:
+            ensure_workspace_directories(cfg)
+        print(f"PASS: wrote {cfg_path}")
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"Config failed: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

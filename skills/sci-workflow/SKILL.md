@@ -1,46 +1,42 @@
 ---
 name: sci-workflow
-description: 按用户目标编排科学计算程序的背景、数值算法、代码、数据流、运行与性能分析。用于完整或跨多个功能的分析任务；单项任务直接使用相应功能 Skill。
+description: 按用户目标编排科学计算程序的项目接入、背景、硬件、数值算法、双线代码映射、执行追踪、数据流、性能建模、思路池、优化实验、版本管理与统一工作台。
 ---
 
-# 科学计算分析总流程
+# OT4SC 科学计算分析总流程（14 个核心 Skill）
 
-交付与用户范围一致、可追溯的分析闭环。先读 [数据契约](references/data-contract.md)。需要接入新语言、领域或硬件时读 [适配器约定](references/adapter-protocol.md)；开展性能测试时读 [性能测试工具分级指南](references/perf-profiling-guide.md)；面对 ASC / SCC / ISC 超算竞赛赛题时读 [三大超算竞赛指南](references/hpc-competition-guide.md)。
+交付与用户范围一致、证据完备、严格区分已探测与未探测的分析闭环。先读 [数据契约](references/data-contract.md)。接入新语言/硬件时读 [适配器约定](references/adapter-protocol.md)；开展性能测试时读 [性能测试工具分级指南](references/perf-profiling-guide.md)；面对超算竞赛赛题时读 [三大超算竞赛指南](references/hpc-competition-guide.md)。
 
-## 路由
+## 路由（14 个独立 Skill）
 
-| 用户目标 | 使用的独立 Skill |
-|---|---|
-| 项目接入、构建条件、复现基线 | sci-project-intake |
-| 现实背景、文献、模型假设 | sci-background-research |
-| 方程、离散、物理时间与迭代 | sci-numerical-method |
-| 结构、静态引用、算法与源码映射 | sci-code-map |
-| 实际执行次序、阶段事件、计时 | sci-execution-trace |
-| 关键变量、读写、更新、所有权 | sci-dataflow |
-| 图形、源码联动、报告展示 | sci-visualization |
-| 热点、资源利用率、Roofline | sci-performance |
-| 提出并验证优化 | sci-optimization |
-| 版本、运行记录、实验归档 | sci-experiment-log |
+| 用户目标 | 对应独立 Skill | 确定性脚本支撑 |
+|---|---|---|
+| 项目接入、统一根路径（`project.config.json`）、赛题规则 | `sci-project-intake` | `init_project.py`, `project_config.py`, `generate_problem_rules.py` |
+| 科学背景联网研究、多层次解释与配图 | `sci-background-research` | `record_background.py` |
+| 硬件平台官方资料研究与实际运行环境探测 | `sci-hardware` | `hardware_manager.py` |
+| 控制方程、离散方法、物理阶段与迭代层次 | `sci-numerical-method` | `analyze_code_and_dataflow.py record-numerical` |
+| 源码扫描、静态调用、并行结构与物理↔代码双线映射 | `sci-code-map` | `analyze_code_and_dataflow.py scan-code` |
+| 实际程序执行流程、调用次数与时间线追踪 | `sci-execution-trace` | `analyze_code_and_dataflow.py trace-python` |
+| 数据对象、内存布局、RAW/WAR/WAW 依赖与数据流 | `sci-dataflow` | `analyze_code_and_dataflow.py scan-dataflow` |
+| 三档性能探测、热点归因、诚实 Roofline 与瓶颈诊断 | `sci-performance` | `ingest_perf.py`, `perf_model.py` |
+| 优化思路池（手动/AI/文档提取/去重/状态与实验反馈） | `sci-idea-pool` | `idea_pool.py` |
+| 受控优化实施、赛题红线门禁、正确性与加速比验证 | `sci-optimization` | `experiment_runner.py`, `link_perf_opt.py` |
+| 六类不可变版本快照、演化树、非破坏性恢复、分叉与五维对比 | `sci-version-management` | `version_manager.py` |
+| 实验台账、重复统计、失败留痕与科研可复现入口 | `sci-experiment-log` | `run_and_record.py`, `experiment_runner.py` |
+| 12 视图统一交互工作台、离线报告与本地受控服务 | `sci-visualization` | `render_viewer.py`, `workbench_server.py` |
 
-这些 Skill 安装为同级目录时，按需读取 `../技能名/SKILL.md`。未安装的功能应报告缺失或用当前可用工具完成，不声称已调用不存在的工具。此路由不要求创建子代理。
+各 Skill 可单独调用，也可由本总控按需串联；未安装的子 Skill 如实报告缺失，不声称已调用。
 
-## 执行
+## 执行原则与依赖门禁
 
-1. 本工具包按**项目内嵌式单赛题工作区**使用：确认当前赛题项目路径与用户目标，分析产物默认写入 `<项目目录>/analysis/`，原始源码留在原位不复制。从现有信息推进，只询问真正阻塞的输入。
-2. 若无 `analysis.json`，使用本 Skill 自带的 `scripts/init_project.py --project-root <项目目录>`（或 `--output`）。已有项目读取并增量更新，不重新初始化覆盖。
-3. 按依赖选择阶段：背景与静态结构可以在缺少运行环境时完成；运行测量先要求可复现纯净基线（Clean Benchmark Track 与 Profiling Track 分离）；优化比较先要求正确性标准和可比基线，且由用户主导选择方案与正式接受成果（`user_decision`）。
-4. 每个阶段维护同一套实体、证据和 gaps。把静态结构、领域推断和实际执行分开；发现冲突时保留来源并明确待核对项。
-5. 在达到用户要求的阶段后交付结果、限制及复跑方式。只有用户要求完整闭环时才展开全部阶段。
+1. **统一根路径与安全护栏**：先确认或初始化 `<项目目录>/project.config.json`（所有相对路径以解析后的 `project_root` 为基准）；原始源码与 `versions/native/` 永久受保护，禁止创建不受管理的优化目录。
+2. **统一未探测机制**：所有脚本与 Skill 严格执行 `analysis.json` v2.0 契约；旧版 v1.0 先通过 `migrate_analysis.py` 无损迁移。缺失前置探测时保持 `null` 与 `not_probed`/`unverified`/`insufficient_data`，禁止用 `0` 或 AI 猜测填充实测结果。
+3. **并行与增量推进**：`sci-background-research` 与 `sci-hardware`（资料研究）可并行开展；任意模块更新后可增量合并并重渲染工作台，无需全量重跑。
+4. **思路池与版本联动**：硬件研究、性能瓶颈诊断发现的候选方向写入 `idea_pool.py`；每轮优化前后由 `version_manager.py` 生成不可变快照，所有运行与性能数据绑定 `version_id`。
+5. **用户决策权**：优化方向选择、正式接受版本（`user_decision=accepted`）、版本回退与分支创建必须保留用户主导决策。
 
-## 自带工具
-
-- 初始化：`python scripts/init_project.py --project-root <项目目录> [--source-revision 版本]`（项目内嵌式初始化 `<项目目录>/analysis/`，同时建立只读 `versions/native/`、`versions/opt/`、`perf/` 与 `PROBLEM_RULES.md` 占位）。
-- 赛题规则生成：`python scripts/generate_problem_rules.py --workspace 路径 --input 赛题文件`。收到赛题后立即生成 `PROBLEM_RULES.md` 并写入 `analysis.json` 证据。
-- 通用执行与记录：`python scripts/run_and_record.py --workspace 路径 --run-id 运行ID --command "执行命令" --cwd 工作目录 [--version-role native|annotated|optimized] [--run-track clean_benchmark|profiling] [--repeats 3] [--check-cmd "正确性校验命令"]`。自动采集日志、中位数计时、正确性结论并写入 `analysis.json`。
-- 增量合并：`python scripts/merge_analysis.py 路径/analysis.json --patch 增量.json [--source-root 源码目录] [--update-existing]`。按 ID 合并、自动补齐缺失的源码 SHA-256 并原子写入。
-- 性能探测入库：`python scripts/ingest_perf.py --workspace 路径 --run-id 运行ID --input 探测文件 --tier tier1|tier2|tier3`。解析 `perf stat` 或结构化 JSON 探测数据，写入 `metrics`、`measurement` 证据与 `runs[].perf_artifacts`。
-- Perf 与优化关联：`python scripts/link_perf_opt.py --workspace 路径 --experiment 实验ID --perf perf路径 --opt-file 优化文件路径 [--run-id 运行ID]`。记录 `perf` 剖析与优化文件的双向索引并生成溯源卡片。
-- 校验：`python scripts/validate_analysis.py 路径/analysis.json [--source-root 源码目录]`。需要 Python 包 jsonschema。
-- 查看：`python scripts/render_viewer.py 路径/analysis.json --output 路径/report.html [--source-root 源码目录] [--overwrite]`。仅嵌入显式指定根目录内被引用行号附近的源码片段；报告包含这些源码，分享前注意其内容。
-
-脚本路径均相对于本 Skill 目录。校验不能替代领域判断或实际运行。不要将“文件结构有效”报告成“求解正确”或“优化有效”。
+## 随包脚本清单（相对本 Skill 目录 `scripts/`）
+- 基础与迁移：`init_project.py`, `project_config.py`, `analysis_io.py`, `merge_analysis.py`, `validate_analysis.py`, `migrate_analysis.py`, `generate_problem_rules.py`
+- 科学、硬件与程序分析：`record_background.py`, `hardware_manager.py`, `analyze_code_and_dataflow.py`
+- 性能、思路、优化与版本：`run_and_record.py`, `ingest_perf.py`, `perf_model.py`, `idea_pool.py`, `link_perf_opt.py`, `version_manager.py`, `experiment_runner.py`
+- 可视化工作台：`render_viewer.py`, `workbench_server.py`

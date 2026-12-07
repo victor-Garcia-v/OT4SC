@@ -16,6 +16,7 @@ description: 解释科学计算模型的控制关系、离散方法、时间推�
 - 流程可以有分支、嵌套循环和多对多代码实现；算法顺序图不冒充真实运行轨迹。
 - 用一个小规模输入或人工可核对步骤检查解释与代码是否一致；缺少代码或参考结果时保留推断状态。
 
-## 交付
+## 交付与脚本支撑
 
-交付符号说明、主要离散关系、分层流程和证据索引。方程形式、符号和代码更新不一致时列出差异，不擅自“修正”用户程序。将关键节点交给代码映射和数据流功能继续关联。
+- 调用 `python scripts/analyze_code_and_dataflow.py record-numerical --workspace <analysis目录> --input <numerical.json>` 将控制方程、离散方法、求解器、迭代层次与稳定阶段 ID（`phys-*`/`algo-*`）持久化到 `analysis.json` (`numerical_model`) 及 `analysis/physical/physical.json`。
+- 交付符号说明、主要离散关系、分层流程和证据索引。方程形式、符号和代码更新不一致时列出差异，不擅自“修正”用户程序。将关键稳定阶段 ID 交给 `sci-code-map` 与 `sci-dataflow` 继续关联。

@@ -1,0 +1,4 @@
+interface:
+  display_name: "硬件资料与实际探测"
+  short_description: "独立开展目标硬件官方资料研究与实际运行环境探测并沉淀基准证据"
+  default_prompt: "使用 $sci-hardware 分别完成本项目的目标硬件官方资料研究与当前环境实际探测，未探测项严格保留 null。"

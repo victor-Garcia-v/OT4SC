@@ -9,6 +9,7 @@ import shutil
 
 from analysis_io import atomic_write_json, decode_source_bytes, load_analysis
 from merge_analysis import merge_analysis
+from project_config import load_project_config
 from validate_analysis import validate
 
 VALID_TIERS = ("tier1", "tier2", "tier3")
@@ -63,9 +64,16 @@ def _parse_number(raw):
     return value
 
 
-def parse_perf_stat(text):
-    """Parse Linux perf stat text or CSV (-x ,) output; skips unsupported/not counted events."""
+UNPROBED_LINE_RE = re.compile(
+    r"^\s*<(not supported|not counted)>\s+([A-Za-z][A-Za-z0-9_.:/-]*)", re.I
+)
+UNPROBED_QUALITIES = {"not_probed", "probe_failed", "unverified"}
+
+
+def parse_perf_stat(text, include_unprobed=False):
+    """Parse Linux perf stat text or CSV (-x ,) output; optionally record unsupported events as null."""
     raw_events = {}
+    unprobed_events = {}
     elapsed = None
 
     lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
@@ -76,18 +84,27 @@ def parse_perf_stat(text):
             if len(row) < 3:
                 continue
             val_str, unit_str, event = row[0].strip(), row[1].strip(), row[2].strip()
+            event_name = _normalize_event_name(event)
+            unit, category = EVENT_META.get(event_name, (unit_str or "count", "hw_event"))
             if not val_str or val_str.startswith("<"):
+                if include_unprobed and val_str.startswith("<"):
+                    unprobed_events[event_name] = (unit, category, val_str)
                 continue
             try:
                 value = _parse_number(val_str)
             except ValueError:
                 continue
-            event_name = _normalize_event_name(event)
-            unit, category = EVENT_META.get(event_name, (unit_str or "count", "hw_event"))
             raw_events[event_name] = (value, unit, category)
     else:
         for line in lines:
             if "<not supported>" in line or "<not counted>" in line:
+                if include_unprobed:
+                    m_unp = UNPROBED_LINE_RE.match(line)
+                    if m_unp:
+                        reason, raw_ev = m_unp.group(1), m_unp.group(2)
+                        ev_name = _normalize_event_name(raw_ev)
+                        unit, category = EVENT_META.get(ev_name, ("count", "hw_event"))
+                        unprobed_events[ev_name] = (unit, category, f"<{reason}>")
                 continue
             m_elapsed = ELAPSED_RE.match(line)
             if m_elapsed:
@@ -107,6 +124,13 @@ def parse_perf_stat(text):
         records.append({"name": "wall_time", "value": elapsed, "unit": "s", "category": "wall_time"})
     for name, (value, unit, category) in raw_events.items():
         records.append({"name": name, "value": value, "unit": unit, "category": category})
+    for name, (unit, category, reason) in unprobed_events.items():
+        if name not in raw_events:
+            records.append({
+                "name": name, "value": None, "unit": unit, "category": category,
+                "quality": "probe_failed", "probe_status": "probe_failed",
+                "scope_note": f"perf stat returned {reason}",
+            })
 
     # Derived microarchitecture & cache hit-rate metrics (only when denominators > 0).
     def _val(key):
@@ -140,15 +164,20 @@ def _archive_perf_file(workspace, run_id, input_path):
     input_path = Path(input_path).resolve()
     if input_path.is_relative_to(workspace):
         return input_path.relative_to(workspace).as_posix()
-    target_dir = workspace / "perf" / run_id
+    cfg = load_project_config(workspace)
+    perf_base = Path(cfg["paths"]["performance_root"]).resolve() if cfg else (workspace / "perf")
+    target_dir = perf_base / run_id
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / input_path.name
     shutil.copyfile(input_path, target)
-    return target.relative_to(workspace).as_posix()
+    if target.is_relative_to(workspace):
+        return target.relative_to(workspace).as_posix()
+    return f"performance/{run_id}/{input_path.name}"
 
 
 def ingest_perf(workspace, run_id, input_file, tier="tier2", fmt="auto",
-                region_id=None, scope=None, tool=None, quality="measured"):
+                region_id=None, scope=None, tool=None, quality="measured",
+                record_unprobed=False):
     if tier not in VALID_TIERS:
         raise ValueError(f"tier must be one of {VALID_TIERS}")
     workspace = Path(workspace).resolve()
@@ -183,7 +212,7 @@ def ingest_perf(workspace, run_id, input_file, tier="tier2", fmt="auto",
         tool_name = tool or payload.get("tool") or "profiler"
         default_scope = scope or payload.get("scope") or f"{run_id} ({tier})"
     elif detected_fmt == "perf-stat":
-        records = parse_perf_stat(text)
+        records = parse_perf_stat(text, include_unprobed=record_unprobed)
         if not records:
             raise ValueError(f"No valid perf stat counters found in {input_path.name}")
         tool_name = tool or "perf stat"
@@ -195,22 +224,36 @@ def ingest_perf(workspace, run_id, input_file, tier="tier2", fmt="auto",
     evidence_entry = {
         "id": ev_id,
         "kind": "measurement",
+        "source_origin": "actual_probe",
         "locator": rel_artifact,
         "scope": default_scope,
         "run_id": run_id,
+        "artifact_path": rel_artifact,
         "extensions": {"perf_tier": tier, "tool": tool_name},
     }
 
     new_metrics = []
     for rec in records:
         name = rec["name"]
-        value = float(rec["value"])
-        if not math.isfinite(value):
-            raise ValueError(f"Non-finite metric value for {name}")
+        rec_quality = rec.get("quality", quality)
+        raw_val = rec.get("value")
+        if raw_val is None:
+            if rec_quality not in UNPROBED_QUALITIES:
+                rec_quality = "not_probed"
+            value = None
+            p_status = rec.get("probe_status") or rec_quality
+        else:
+            value = float(raw_val)
+            if not math.isfinite(value):
+                raise ValueError(f"Non-finite metric value for {name}")
+            p_status = rec.get("probe_status") or ("measured" if rec_quality == "measured" else "unverified")
         rec_region = rec.get("region_id", region_id)
         region_part = f"-{rec_region}" if rec_region else ""
         metric_id = _slug(f"metric-{run_id}-{tier}{region_part}-{name}")
         category = rec.get("category") or ("compute" if tier == "tier1" else "hw_event" if tier == "tier2" else "full_probe")
+        rec_scope = rec.get("scope", default_scope)
+        if rec.get("scope_note"):
+            rec_scope = f"{rec_scope} ({rec['scope_note']})"
         new_metrics.append({
             "id": metric_id,
             "run_id": run_id,
@@ -218,9 +261,11 @@ def ingest_perf(workspace, run_id, input_file, tier="tier2", fmt="auto",
             "name": name,
             "value": value,
             "unit": rec.get("unit", "count"),
-            "scope": rec.get("scope", default_scope),
+            "scope": rec_scope,
             "method": rec.get("method", tool_name),
-            "quality": rec.get("quality", quality),
+            "quality": rec_quality,
+            "probe_status": p_status,
+            "source_origin": rec.get("source_origin", "actual_probe" if rec_quality != "estimated" else "theoretical_calculation"),
             "evidence_ids": [ev_id],
             "extensions": {
                 "perf_tier": rec.get("tier", tier),
@@ -258,12 +303,13 @@ def main():
     parser.add_argument("--region-id", help="Optional node ID this measurement applies to")
     parser.add_argument("--scope", help="Optional measurement scope description")
     parser.add_argument("--tool", help="Optional profiler tool name")
+    parser.add_argument("--record-unprobed", action="store_true", help="Record <not supported>/<not counted> perf stat counters with null value and probe_failed status")
     args = parser.parse_args()
     try:
         count, artifact, ev_id = ingest_perf(
             args.workspace, args.run_id, args.input,
             tier=args.tier, fmt=args.format, region_id=args.region_id,
-            scope=args.scope, tool=args.tool,
+            scope=args.scope, tool=args.tool, record_unprobed=args.record_unprobed,
         )
         print(f"PASS: ingested {count} {args.tier} metrics from {artifact} (evidence={ev_id})")
     except (OSError, ValueError, KeyError, RuntimeError) as exc:

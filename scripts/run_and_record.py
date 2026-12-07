@@ -12,7 +12,15 @@ import time
 
 from analysis_io import atomic_write_json, load_analysis
 from merge_analysis import merge_analysis
+from project_config import load_project_config
 from validate_analysis import validate
+
+
+def _rel_artifact(path, workspace, run_id):
+    path, workspace = Path(path).resolve(), Path(workspace).resolve()
+    if path.is_relative_to(workspace):
+        return path.relative_to(workspace).as_posix()
+    return f"runs/{run_id}/{path.name}"
 
 
 def _hash_file(path):
@@ -73,7 +81,9 @@ def run_and_record(
     resolved_rev = source_revision or (native_rev if version_role == "native" else data["project"].get("source_revision"))
     input_hash = _hash_file(input_file) if input_file else None
 
-    run_dir = workspace / "runs" / run_id
+    cfg = load_project_config(workspace)
+    runs_base = Path(cfg["paths"]["runs_root"]).resolve() if cfg else (workspace / "runs")
+    run_dir = runs_base / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     started_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -111,7 +121,7 @@ def run_and_record(
             log_body = f"# command: {cmd_display}\n# TIMEOUT after {timeout}s\n\n[stdout]\n{exc.stdout or ''}\n[stderr]\n{exc.stderr or ''}\n"
         log_path = run_dir / f"rep-{idx}.log"
         log_path.write_text(log_body, encoding="utf-8", newline="\n")
-        artifacts.append(log_path.relative_to(workspace).as_posix())
+        artifacts.append(_rel_artifact(log_path, workspace, run_id))
         exit_codes.append(code)
         if code == 0:
             timings.append(elapsed)
@@ -143,7 +153,7 @@ def run_and_record(
             encoding="utf-8",
             newline="\n",
         )
-        artifacts.append(check_log.relative_to(workspace).as_posix())
+        artifacts.append(_rel_artifact(check_log, workspace, run_id))
         correctness = "pass" if check_proc.returncode == 0 else "fail"
     elif status == "failed":
         correctness = "fail"
@@ -165,7 +175,7 @@ def run_and_record(
         "correctness": correctness,
     }
     atomic_write_json(summary_path, summary_data)
-    rel_summary = summary_path.relative_to(workspace).as_posix()
+    rel_summary = _rel_artifact(summary_path, workspace, run_id)
     artifacts.append(rel_summary)
 
     ev_id = f"ev-run-{run_id}"

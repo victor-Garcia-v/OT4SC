@@ -39,7 +39,7 @@ def build_zip(output_path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / "dist" / "scientific-computing-toolkit-v0.2.zip")
+    parser.add_argument("--output", type=Path, default=ROOT / "dist" / "OT4SC-scientific-computing-toolkit-v1.0.zip")
     args = parser.parse_args()
     try:
         zip_path, count = build_zip(args.output)

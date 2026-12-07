@@ -62,6 +62,10 @@ def generate_problem_rules(
     series=None,
     task_type=None,
     power_limit_watts=None,
+    allow_source_modification=None,
+    allow_mixed_precision=None,
+    allowed_optimization_scope=None,
+    runtime_limits=None,
 ):
     workspace = Path(workspace).resolve()
     analysis_path = workspace / "analysis.json"
@@ -138,6 +142,14 @@ def generate_problem_rules(
         comp_profile["task_type"] = task_type
     if power_limit_watts is not None:
         comp_profile["power_limit_watts"] = power_limit_watts
+    if allow_source_modification is not None:
+        comp_profile["allow_source_modification"] = allow_source_modification
+    if allow_mixed_precision is not None:
+        comp_profile["allow_mixed_precision"] = allow_mixed_precision
+    if allowed_optimization_scope:
+        comp_profile["allowed_optimization_scope"] = list(allowed_optimization_scope)
+    if runtime_limits:
+        comp_profile["runtime_limits"] = dict(runtime_limits)
     if comp_profile:
         project_patch["competition_profile"] = comp_profile
 
@@ -146,6 +158,7 @@ def generate_problem_rules(
         "evidence": [{
             "id": "ev-problem-rules",
             "kind": "document",
+            "source_origin": "official_doc",
             "locator": "PROBLEM_RULES.md",
             "scope": f"由赛题文件 {input_path.name} 自动生成的赛题规则、精度红线与修改约束",
             "version": doc_version,
@@ -169,13 +182,24 @@ def main():
     parser.add_argument("--series", choices=("ASC", "SCC", "ISC", "custom"), help="Competition series")
     parser.add_argument("--task-type", choices=("scientific_app", "benchmark", "mystery_app", "reproducibility"))
     parser.add_argument("--power-limit", type=float, help="Optional power cap in watts (disabled by default)")
+    parser.add_argument("--allow-source-mod", choices=("true", "false"), help="Whether source code modification is allowed")
+    parser.add_argument("--allow-mixed-precision", choices=("true", "false"), help="Whether mixed precision is allowed")
+    parser.add_argument("--allowed-opt-scope", action="append", default=[], help="Allowed optimization scope item (repeatable)")
+    parser.add_argument("--max-runtime-s", type=float, help="Optional maximum allowed runtime limit in seconds")
     args = parser.parse_args()
+    allow_src = None if args.allow_source_mod is None else (args.allow_source_mod == "true")
+    allow_mp = None if args.allow_mixed_precision is None else (args.allow_mixed_precision == "true")
+    runtime_limits = {"max_runtime_s": args.max_runtime_s} if args.max_runtime_s is not None else None
     try:
         rules_path, digest = generate_problem_rules(
             args.workspace, args.input,
             title=args.title, version=args.version,
             series=args.series, task_type=args.task_type,
             power_limit_watts=args.power_limit,
+            allow_source_modification=allow_src,
+            allow_mixed_precision=allow_mp,
+            allowed_optimization_scope=args.allowed_opt_scope or None,
+            runtime_limits=runtime_limits,
         )
         print(f"PASS: generated {rules_path} (source sha256={digest[:12]})")
     except (OSError, ValueError, RuntimeError) as exc:

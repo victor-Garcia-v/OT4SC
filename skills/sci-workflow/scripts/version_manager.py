@@ -1,0 +1,535 @@
+"""Version snapshots, evolution tree, integrity check, non-destructive restore, branch fork, and 5-dimension comparison (Tasks 14 & 15)."""
+import argparse
+from datetime import datetime, timezone
+import difflib
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+from analysis_io import atomic_write_json, decode_source_bytes, load_analysis
+from merge_analysis import merge_analysis
+from project_config import assert_safe_write_target, load_project_config
+from validate_analysis import validate
+
+SKIP_COPY_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", "build", "analysis", "versions", "dist", "work", "OT4SC"}
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _versions_root(workspace):
+    cfg = load_project_config(workspace)
+    return Path(cfg["paths"]["versions_root"]).resolve() if cfg else (Path(workspace).resolve() / "versions")
+
+
+def _load_index(vroot):
+    idx_file = vroot / "index.json"
+    if idx_file.is_file():
+        return load_analysis(idx_file)
+    return {"schema_version": "1.0", "versions": [], "rollback_logs": []}
+
+
+def _git_info(directory):
+    try:
+        commit = subprocess.run(["git", "-C", str(directory), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5)
+        if commit.returncode != 0:
+            return None, None, False
+        branch = subprocess.run(["git", "-C", str(directory), "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, timeout=5)
+        status = subprocess.run(["git", "-C", str(directory), "status", "--porcelain"], capture_output=True, text=True, timeout=5)
+        return commit.stdout.strip(), branch.stdout.strip() if branch.returncode == 0 else None, bool(status.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return None, None, False
+
+
+def _snapshot_tree(src_dir, dst_dir):
+    src_dir, dst_dir = Path(src_dir).resolve(), Path(dst_dir).resolve()
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    file_hashes = {}
+    for entry in sorted(src_dir.rglob("*")):
+        if not entry.is_file() or entry.is_symlink():
+            continue
+        rel = entry.relative_to(src_dir)
+        if any(part in SKIP_COPY_DIRS for part in rel.parts):
+            continue
+        target = dst_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        raw = entry.read_bytes()
+        target.write_bytes(raw)
+        file_hashes[rel.as_posix()] = hashlib.sha256(raw).hexdigest()
+    return file_hashes
+
+
+def _compute_dir_diff(dir_a, dir_b):
+    dir_a, dir_b = Path(dir_a).resolve(), Path(dir_b).resolve()
+    files_a = {p.relative_to(dir_a).as_posix(): p for p in sorted(dir_a.rglob("*")) if p.is_file()} if dir_a.is_dir() else {}
+    files_b = {p.relative_to(dir_b).as_posix(): p for p in sorted(dir_b.rglob("*")) if p.is_file()} if dir_b.is_dir() else {}
+    all_keys = sorted(set(files_a) | set(files_b))
+    diff_lines = []
+    added, removed, modified = [], [], []
+
+    for rel in all_keys:
+        if rel not in files_a:
+            added.append(rel)
+            text_b, _ = decode_source_bytes(files_b[rel].read_bytes())
+            diff_lines.extend(difflib.unified_diff([], text_b.splitlines(keepends=True), fromfile="/dev/null", tofile=f"b/{rel}"))
+        elif rel not in files_b:
+            removed.append(rel)
+            text_a, _ = decode_source_bytes(files_a[rel].read_bytes())
+            diff_lines.extend(difflib.unified_diff(text_a.splitlines(keepends=True), [], fromfile=f"a/{rel}", tofile="/dev/null"))
+        else:
+            raw_a, raw_b = files_a[rel].read_bytes(), files_b[rel].read_bytes()
+            if raw_a != raw_b:
+                modified.append(rel)
+                text_a, _ = decode_source_bytes(raw_a)
+                text_b, _ = decode_source_bytes(raw_b)
+                diff_lines.extend(difflib.unified_diff(text_a.splitlines(keepends=True), text_b.splitlines(keepends=True), fromfile=f"a/{rel}", tofile=f"b/{rel}"))
+
+    return {
+        "added": added,
+        "removed": removed,
+        "modified": modified,
+        "unified_diff": "".join(diff_lines),
+    }
+
+
+def create_snapshot(
+    workspace,
+    version_id,
+    role,
+    source_dir,
+    parent_version_id=None,
+    description="",
+    optimization_md="",
+    decision_md="",
+    user_decision="pending",
+):
+    """Create a complete 6-category immutable version snapshot (Appendices C & D, Task 14)."""
+    workspace = Path(workspace).resolve()
+    analysis_path = workspace / "analysis.json"
+    if not analysis_path.is_file():
+        raise FileNotFoundError(f"analysis.json not found in workspace: {workspace}")
+
+    src_dir = Path(source_dir).resolve()
+    if not src_dir.is_dir():
+        raise FileNotFoundError(f"Source directory not found: {src_dir}")
+
+    data = load_analysis(analysis_path)
+    vroot = _versions_root(workspace)
+    snap_dir = (vroot / role / version_id).resolve()
+    if (snap_dir / "manifest.json").exists():
+        raise FileExistsError(f"Immutable snapshot already exists for version {version_id}: {snap_dir}")
+
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    now_iso = _now_iso()
+    git_commit, git_branch, _ = _git_info(src_dir)
+
+    # 1. Source snapshot + content hashes + patch vs parent
+    file_hashes = _snapshot_tree(src_dir, snap_dir / "source")
+    atomic_write_json(snap_dir / "file_hashes.json", file_hashes)
+    source_digest = hashlib.sha256(
+        "\n".join(f"{k}:{v}" for k, v in sorted(file_hashes.items())).encode("utf-8")
+    ).hexdigest()[:16]
+    resolved_rev = git_commit or f"snap:{source_digest}"
+
+    patch_text = ""
+    if parent_version_id:
+        parent_rec = next((v for v in data.get("versions", []) if v["id"] == parent_version_id), None)
+        if parent_rec and parent_rec.get("snapshot_dir"):
+            parent_src = Path(parent_rec["snapshot_dir"]) / "source"
+            if parent_src.is_dir():
+                patch_text = _compute_dir_diff(parent_src, snap_dir / "source")["unified_diff"]
+    (snap_dir / "changes.patch").write_text(patch_text, encoding="utf-8", newline="\n")
+
+    # 2. Environment & Hardware snapshot
+    atomic_write_json(snap_dir / "environment.json", {
+        "captured_at": now_iso,
+        "project_environment": data["project"].get("environment", {}),
+        "commands": data["project"].get("commands", {}),
+        "correctness_criteria": data["project"].get("correctness_criteria", []),
+    })
+    atomic_write_json(snap_dir / "hardware.json", data.get("hardware", {}))
+
+    # 3. Analysis snapshot (physical, code-map, execution, dataflow, full analysis)
+    (snap_dir / "analysis").mkdir(parents=True, exist_ok=True)
+    atomic_write_json(snap_dir / "analysis" / "analysis.json", data)
+    atomic_write_json(snap_dir / "analysis" / "physical.json", data.get("numerical_model", {}))
+    atomic_write_json(snap_dir / "analysis" / "code-map.json", {
+        "sources": data.get("sources", []),
+        "code_nodes": [n for n in data.get("nodes", []) if n.get("kind") == "code"],
+        "edges": data.get("edges", []),
+    })
+    atomic_write_json(snap_dir / "analysis" / "execution.json", data.get("execution_trace", {}))
+    atomic_write_json(snap_dir / "analysis" / "dataflow.json", data.get("data_objects", []))
+
+    # 4. Performance & Correctness snapshot
+    (snap_dir / "performance").mkdir(parents=True, exist_ok=True)
+    (snap_dir / "correctness").mkdir(parents=True, exist_ok=True)
+    ver_runs = [r for r in data.get("runs", []) if r.get("version_id") == version_id or r.get("version_role") == role]
+    ver_run_ids = {r["id"] for r in ver_runs}
+    ver_metrics = [m for m in data.get("metrics", []) if m.get("run_id") in ver_run_ids]
+    atomic_write_json(snap_dir / "performance" / "metrics.json", {"runs": ver_runs, "metrics": ver_metrics, "bottlenecks": data.get("bottlenecks", [])})
+    atomic_write_json(snap_dir / "correctness" / "runs.json", [
+        {"run_id": r["id"], "status": r["status"], "correctness": r["correctness"], "artifacts": r.get("artifacts", [])}
+        for r in ver_runs
+    ])
+
+    # 5. Ideas snapshot
+    atomic_write_json(snap_dir / "ideas.snapshot.json", {
+        "captured_at": now_iso,
+        "version_id": version_id,
+        "ideas": data.get("optimization_ideas", []),
+    })
+
+    # 6. Optimization & Decision snapshot
+    (snap_dir / "optimization.md").write_text(
+        optimization_md or f"# 版本优化说明：{version_id}\n\n- 角色：`{role}`\n- 父版本：`{parent_version_id or '无'}`\n- 说明：{description or '无'}\n",
+        encoding="utf-8", newline="\n",
+    )
+    (snap_dir / "decision.md").write_text(
+        decision_md or f"# 版本决策记录：{version_id}\n\n- 用户决策：`{user_decision}`\n- 创建时间：{now_iso}\n",
+        encoding="utf-8", newline="\n",
+    )
+
+    manifest = {
+        "id": version_id,
+        "role": role,
+        "parent_version_id": parent_version_id,
+        "source_revision": resolved_rev,
+        "git_commit": git_commit,
+        "git_branch": git_branch,
+        "immutable": True,
+        "created_at": now_iso,
+        "description": description,
+        "user_decision": user_decision,
+        "file_count": len(file_hashes),
+        "snapshots": {
+            "source": "source",
+            "patch": "changes.patch",
+            "environment": "environment.json",
+            "hardware": "hardware.json",
+            "analysis": "analysis/analysis.json",
+            "performance": "performance/metrics.json",
+            "correctness": "correctness/runs.json",
+            "ideas": "ideas.snapshot.json",
+            "optimization": "optimization.md",
+            "decision": "decision.md",
+        },
+    }
+    atomic_write_json(snap_dir / "manifest.json", manifest)
+
+    # Update versions/index.json
+    index_data = _load_index(vroot)
+    index_data["versions"] = [v for v in index_data.get("versions", []) if v.get("id") != version_id]
+    index_data["versions"].append({
+        "id": version_id, "role": role, "parent_version_id": parent_version_id,
+        "snapshot_dir": str(snap_dir), "source_revision": resolved_rev,
+        "created_at": now_iso, "user_decision": user_decision,
+    })
+    atomic_write_json(vroot / "index.json", index_data)
+
+    # Register in analysis.json
+    ver_record = {
+        "id": version_id,
+        "role": role,
+        "path": f"versions/{role}/{version_id}",
+        "snapshot_dir": str(snap_dir),
+        "source_revision": resolved_rev,
+        "git_commit": git_commit,
+        "git_branch": git_branch,
+        "patch_path": f"versions/{role}/{version_id}/changes.patch",
+        "immutable": True,
+        "parent_version_id": parent_version_id,
+        "description": description or f"{role} 版本不可变快照",
+        "created_at": now_iso,
+        "user_decision": user_decision,
+        "integrity_status": "verified",
+        "snapshots": manifest["snapshots"],
+        "rollback_log": [],
+        "evidence_ids": [],
+    }
+    merged = merge_analysis(data, {"versions": [ver_record]}, update_existing=True)
+    errors = validate(merged)
+    if errors:
+        raise ValueError("Version snapshot failed validation:\n" + "\n".join(errors))
+    atomic_write_json(analysis_path, merged)
+    return ver_record
+
+
+def verify_version_integrity(workspace, version_id):
+    """Check recoverability and SHA-256 integrity of a stored version snapshot (Task 14.15)."""
+    data = load_analysis(Path(workspace).resolve() / "analysis.json")
+    ver = next((v for v in data.get("versions", []) if v["id"] == version_id), None)
+    if not ver or not ver.get("snapshot_dir"):
+        raise ValueError(f"Snapshot directory not found for version: {version_id}")
+
+    snap_dir = Path(ver["snapshot_dir"]).resolve()
+    missing = []
+    mismatched = []
+    for req in ("manifest.json", "file_hashes.json", "environment.json", "analysis/analysis.json", "ideas.snapshot.json"):
+        if not (snap_dir / req).is_file():
+            missing.append(req)
+    if (snap_dir / "file_hashes.json").is_file():
+        expected = load_analysis(snap_dir / "file_hashes.json")
+        for rel, exp_hash in expected.items():
+            fpath = snap_dir / "source" / rel
+            if not fpath.is_file():
+                missing.append(f"source/{rel}")
+            else:
+                act = hashlib.sha256(fpath.read_bytes()).hexdigest()
+                if act != exp_hash:
+                    mismatched.append(rel)
+    status = "verified" if (not missing and not mismatched) else "corrupted"
+    return {"version_id": version_id, "integrity_status": status, "missing": missing, "mismatched": mismatched}
+
+
+def inspect_version(workspace, version_id):
+    """Read-only inspection of a historical version snapshot without mutating workspace (Appendix C Inspect)."""
+    data = load_analysis(Path(workspace).resolve() / "analysis.json")
+    ver = next((v for v in data.get("versions", []) if v["id"] == version_id), None)
+    if not ver or not ver.get("snapshot_dir"):
+        raise ValueError(f"Version snapshot not found: {version_id}")
+    snap_dir = Path(ver["snapshot_dir"]).resolve()
+    return {
+        "manifest": load_analysis(snap_dir / "manifest.json"),
+        "environment": load_analysis(snap_dir / "environment.json"),
+        "hardware": load_analysis(snap_dir / "hardware.json"),
+        "performance": load_analysis(snap_dir / "performance" / "metrics.json"),
+        "correctness": load_analysis(snap_dir / "correctness" / "runs.json"),
+        "ideas_snapshot": load_analysis(snap_dir / "ideas.snapshot.json"),
+        "analysis": load_analysis(snap_dir / "analysis" / "analysis.json"),
+    }
+
+
+def restore_version(workspace, version_id, target_dir, reason="", check_dirty_dir=None, allow_dirty=False):
+    """Non-destructively restore a historical version to an independent target_dir with dirty-worktree protection (Tasks 15.11, 15.14, 15.15)."""
+    workspace = Path(workspace).resolve()
+    analysis_path = workspace / "analysis.json"
+    data = load_analysis(analysis_path)
+    cfg = load_project_config(workspace)
+
+    if check_dirty_dir and not allow_dirty:
+        _, _, is_dirty = _git_info(check_dirty_dir)
+        if is_dirty:
+            raise ValueError(f"Uncommitted modifications detected in {check_dirty_dir}; commit/stash or pass allow_dirty=True before restore")
+
+    target = Path(target_dir).resolve()
+    if cfg:
+        assert_safe_write_target(cfg, target)
+    if target.exists() and any(target.iterdir()):
+        raise FileExistsError(f"Restore target directory is not empty (non-destructive policy): {target}")
+
+    integrity = verify_version_integrity(workspace, version_id)
+    if integrity["integrity_status"] != "verified":
+        raise ValueError(f"Cannot restore corrupted snapshot {version_id}: {integrity}")
+
+    ver = next(v for v in data["versions"] if v["id"] == version_id)
+    snap_dir = Path(ver["snapshot_dir"]).resolve()
+    _snapshot_tree(snap_dir / "source", target)
+    shutil.copyfile(snap_dir / "environment.json", target / ".restored_environment.json")
+
+    log_entry = {
+        "action": "restore",
+        "timestamp": _now_iso(),
+        "version_id": version_id,
+        "target_dir": str(target),
+        "reason": reason or "非破坏性历史版本恢复",
+    }
+    ver.setdefault("rollback_log", []).append(log_entry)
+    atomic_write_json(analysis_path, data)
+
+    vroot = _versions_root(workspace)
+    idx = _load_index(vroot)
+    idx.setdefault("rollback_logs", []).append(log_entry)
+    atomic_write_json(vroot / "index.json", idx)
+    return {"restored_dir": str(target), "log": log_entry}
+
+
+def fork_version(workspace, parent_version_id, new_version_id, role="experimental", target_dir=None, idea_id=None, description=""):
+    """Create a new optimization branch from ANY historical version without overwriting sibling/failed branches (Tasks 15.12, 15.13)."""
+    workspace = Path(workspace).resolve()
+    cfg = load_project_config(workspace)
+    vroot = _versions_root(workspace)
+    parent_info = inspect_version(workspace, parent_version_id)
+    parent_ideas = [
+        i for i in parent_info["ideas_snapshot"].get("ideas", [])
+        if i.get("status") in ("to_research", "to_verify", "deferred", "proposed", "planned")
+    ]
+
+    if target_dir:
+        branch_dir = Path(target_dir).resolve()
+    elif cfg and role == "optimized":
+        branch_dir = (Path(cfg["paths"]["optimization_root"]).resolve() / new_version_id).resolve()
+    else:
+        branch_dir = (vroot / role / f"{new_version_id}_work").resolve()
+
+    res = restore_version(
+        workspace, parent_version_id, branch_dir,
+        reason=f"从历史版本 {parent_version_id} 创建新分支 {new_version_id}" + (f" (思路 {idea_id})" if idea_id else ""),
+    )
+    snap = create_snapshot(
+        workspace, new_version_id, role, branch_dir,
+        parent_version_id=parent_version_id,
+        description=description or f"从 {parent_version_id} 分叉的新优化分支",
+    )
+    return {
+        "new_version": snap,
+        "branch_work_dir": res["restored_dir"],
+        "historical_unattempted_ideas": parent_ideas,
+    }
+
+
+def compare_versions(workspace, ver_a_id, ver_b_id):
+    """5-dimension version comparison (Source, Algorithm, Dataflow, Performance with comparability check, Correctness) (Task 15.05-15.10)."""
+    info_a = inspect_version(workspace, ver_a_id)
+    info_b = inspect_version(workspace, ver_b_id)
+    data = load_analysis(Path(workspace).resolve() / "analysis.json")
+    rec_a = next(v for v in data["versions"] if v["id"] == ver_a_id)
+    rec_b = next(v for v in data["versions"] if v["id"] == ver_b_id)
+
+    # 1. Source diff
+    src_diff = _compute_dir_diff(Path(rec_a["snapshot_dir"]) / "source", Path(rec_b["snapshot_dir"]) / "source")
+
+    # 2. Algorithm / physical nodes diff
+    alg_a = {n["id"]: n["label"] for n in info_a["analysis"].get("nodes", []) if n.get("kind") in ("physical", "algorithm")}
+    alg_b = {n["id"]: n["label"] for n in info_b["analysis"].get("nodes", []) if n.get("kind") in ("physical", "algorithm")}
+    algo_diff = {
+        "added_nodes": sorted(set(alg_b) - set(alg_a)),
+        "removed_nodes": sorted(set(alg_a) - set(alg_b)),
+        "modified_labels": [k for k in sorted(set(alg_a) & set(alg_b)) if alg_a[k] != alg_b[k]],
+    }
+
+    # 3. Dataflow diff
+    df_a = {d["id"]: (d.get("memory_layout"), d.get("dtype"), tuple(d.get("shape", []))) for d in info_a["analysis"].get("data_objects", [])}
+    df_b = {d["id"]: (d.get("memory_layout"), d.get("dtype"), tuple(d.get("shape", []))) for d in info_b["analysis"].get("data_objects", [])}
+    dataflow_diff = {
+        "added_objects": sorted(set(df_b) - set(df_a)),
+        "removed_objects": sorted(set(df_a) - set(df_b)),
+        "layout_or_shape_changed": [k for k in sorted(set(df_a) & set(df_b)) if df_a[k] != df_b[k]],
+    }
+
+    # 4. Comparability check & Performance diff
+    def _clean_wall(perf_snap):
+        clean_ids = {r["id"] for r in perf_snap.get("runs", []) if r.get("run_track", "clean_benchmark") == "clean_benchmark" and r.get("status") == "observed"}
+        vals = [m["value"] for m in perf_snap.get("metrics", []) if m.get("name") == "wall_time" and m.get("quality") == "measured" and m.get("value") and m.get("run_id") in clean_ids]
+        return round(sum(vals) / len(vals), 6) if vals else None, [r for r in perf_snap.get("runs", []) if r["id"] in clean_ids]
+
+    wt_a, runs_a = _clean_wall(info_a["performance"])
+    wt_b, runs_b = _clean_wall(info_b["performance"])
+    issues = []
+    if not runs_a or not runs_b:
+        issues.append("至少一个版本缺少 clean_benchmark 实测运行记录（未探测）")
+    else:
+        ra, rb = runs_a[-1], runs_b[-1]
+        if ra.get("input_hash") != rb.get("input_hash"):
+            issues.append(f"输入哈希不一致 ({ra.get('input_hash')} vs {rb.get('input_hash')})")
+        if ra.get("parallel_config") != rb.get("parallel_config"):
+            issues.append("并行配置不一致")
+    hw_a = (info_a["hardware"].get("environment_identity") or {}).get("runtime_node")
+    hw_b = (info_b["hardware"].get("environment_identity") or {}).get("runtime_node")
+    if hw_a and hw_b and hw_a != hw_b:
+        issues.append(f"运行节点不一致 ({hw_a} vs {hw_b})")
+
+    comparable = len(issues) == 0 and wt_a is not None and wt_b is not None
+    speedup = round(wt_a / wt_b, 4) if (comparable and wt_b > 0) else None
+    perf_diff = {
+        "comparable": comparable,
+        "comparability_issues": issues,
+        "wall_time_a_s": wt_a,
+        "wall_time_b_s": wt_b,
+        "speedup": speedup,
+        "status": "measured" if comparable else ("not_probed" if (wt_a is None or wt_b is None) else "insufficient_data"),
+    }
+
+    # 5. Correctness diff
+    corr_diff = {
+        "version_a": info_a["correctness"],
+        "version_b": info_b["correctness"],
+    }
+
+    return {
+        "version_a": ver_a_id,
+        "version_b": ver_b_id,
+        "source_diff": src_diff,
+        "algorithm_diff": algo_diff,
+        "dataflow_diff": dataflow_diff,
+        "performance_diff": perf_diff,
+        "correctness_diff": corr_diff,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_snap = sub.add_parser("snapshot", help="Create a 6-category immutable version snapshot")
+    p_snap.add_argument("--workspace", type=Path, required=True)
+    p_snap.add_argument("--version-id", required=True)
+    p_snap.add_argument("--role", choices=("native", "annotated", "experimental", "optimized"), required=True)
+    p_snap.add_argument("--source-dir", type=Path, required=True)
+    p_snap.add_argument("--parent")
+    p_snap.add_argument("--description", default="")
+    p_snap.add_argument("--decision", choices=("pending", "accepted", "rejected"), default="pending")
+
+    p_ver = sub.add_parser("verify", help="Verify snapshot integrity")
+    p_ver.add_argument("--workspace", type=Path, required=True)
+    p_ver.add_argument("--version-id", required=True)
+
+    p_rst = sub.add_parser("restore", help="Non-destructively restore a version snapshot")
+    p_rst.add_argument("--workspace", type=Path, required=True)
+    p_rst.add_argument("--version-id", required=True)
+    p_rst.add_argument("--target-dir", type=Path, required=True)
+    p_rst.add_argument("--reason", default="")
+    p_rst.add_argument("--check-dirty-dir", type=Path)
+    p_rst.add_argument("--allow-dirty", action="store_true")
+
+    p_fk = sub.add_parser("fork", help="Fork a new branch from any historical version")
+    p_fk.add_argument("--workspace", type=Path, required=True)
+    p_fk.add_argument("--parent", required=True)
+    p_fk.add_argument("--new-id", required=True)
+    p_fk.add_argument("--role", choices=("annotated", "experimental", "optimized"), default="experimental")
+    p_fk.add_argument("--target-dir", type=Path)
+    p_fk.add_argument("--idea-id")
+    p_fk.add_argument("--description", default="")
+
+    p_cmp = sub.add_parser("compare", help="5-dimension comparison of two versions")
+    p_cmp.add_argument("--workspace", type=Path, required=True)
+    p_cmp.add_argument("--ver-a", required=True)
+    p_cmp.add_argument("--ver-b", required=True)
+
+    args = parser.parse_args()
+    try:
+        if args.cmd == "snapshot":
+            rec = create_snapshot(
+                args.workspace, args.version_id, args.role, args.source_dir,
+                parent_version_id=args.parent, description=args.description, user_decision=args.decision,
+            )
+            print(f"PASS: snapshot {rec['id']} -> {rec['snapshot_dir']}")
+        elif args.cmd == "verify":
+            res = verify_version_integrity(args.workspace, args.version_id)
+            print(f"INTEGRITY {res['version_id']}: {res['integrity_status']}")
+            if res["integrity_status"] != "verified":
+                parser.exit(1, f"Corrupted snapshot: {res}\n")
+        elif args.cmd == "restore":
+            res = restore_version(
+                args.workspace, args.version_id, args.target_dir,
+                reason=args.reason, check_dirty_dir=args.check_dirty_dir, allow_dirty=args.allow_dirty,
+            )
+            print(f"PASS: restored {args.version_id} -> {res['restored_dir']}")
+        elif args.cmd == "fork":
+            res = fork_version(
+                args.workspace, args.parent, args.new_id,
+                role=args.role, target_dir=args.target_dir, idea_id=args.idea_id, description=args.description,
+            )
+            print(f"PASS: forked {args.parent} -> {res['new_version']['id']} at {res['branch_work_dir']}")
+        elif args.cmd == "compare":
+            res = compare_versions(args.workspace, args.ver_a, args.ver_b)
+            print(f"COMPARE {args.ver_a} vs {args.ver_b}: modified_files={len(res['source_diff']['modified'])}, comparable={res['performance_diff']['comparable']}, speedup={res['performance_diff']['speedup']}")
+    except (OSError, ValueError, RuntimeError) as exc:
+        parser.exit(1, f"Version operation failed: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -23,6 +23,8 @@ FLOP 可来自适用计数器或经过说明的静态估计；DRAM 流量不能�
 
 MPI 需定义局部与全局汇总，异步 GPU 时间需正确同步。对同步和通信限制不以 Roofline 独自解释。
 
-## 交付
+## 交付与脚本支撑
 
-按影响程度列出热点、可能约束、证据和待验证假设；提供与目标一致的优化候选，不承诺收益。每次采样原始产物归档至 `perf/<run-id>/` 并在 `runs[].perf_artifacts` 中登记，以便后续优化实验通过 `perf_profile_refs` 与优化文件建立溯源联系。性能分析只生成建议时不自行修改数值算法或运行大规模实验。
+- 使用 `python scripts/ingest_perf.py --workspace <analysis目录> --run-id <run-id> --input <探测文件> --tier tier1|tier2|tier3 [--record-unprobed]` 将原始剖析归档至 `performance/<run-id>/` 并入库指标（未支持计数器严格记录 `null`）。
+- 使用 `python scripts/perf_model.py --workspace <analysis目录> [--run-id <run-id>] [--push-to-ideas]` 计算阶段热点、诚实 Roofline（缺少实测算力/带宽/流量时严格标为 `insufficient_data`，不绘制虚构点）与证据化瓶颈诊断，并可将候选优化方向写入思路池。
+- 性能分析只生成诊断与候选思路，不自行修改源码或启动大规模实验。

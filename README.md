@@ -1,89 +1,94 @@
-# 科学计算通用 Skill 工具包
+# OT4SC · 科学计算通用 Skill 工具包（v2.0）
 
-这是可安装、可独立调用的 Skill 框架，包含统一数据契约、初始化/校验/查看工具和无性能测量的演示项目。它不预置完整 AST 分析器、性能采样器或领域求解器；这些由具体项目的适配器接入。
+面向科学计算程序理解、硬件研究、性能优化与科研复现的统一 AI Agent Skill 工具包与 12 视图离线/本地交互工作台。包含 **14 个独立可编排的核心 Skill**、**统一 v2.0 数据契约与未探测机制**、**统一根路径配置（`project.config.json`）**、**全套确定性 Python 工程脚本**以及**离线单文件 HTML / 本地受控工作台**。
 
-## 功能目录
+## 14 个核心 Skill 功能目录
 
-| Skill | 职责 | 主要交付 |
+| Skill | 职责 | 配套确定性脚本 |
 |---|---|---|
-| `sci-workflow` | 按用户目标编排流程、识别缺失能力 | 任务范围、阶段状态、合并分析结果 |
-| `sci-project-intake` | 接入项目、检查构建与复现条件 | 项目清单、环境与正确性约定 |
-| `sci-background-research` | 解释科学背景并记录引用 | 带来源的模型假设和背景说明 |
-| `sci-numerical-method` | 解释方程、离散与数值迭代 | 物理/算法节点与迭代层次 |
-| `sci-code-map` | 建立算法与源码位置的对应关系 | 代码节点、源码定位和静态引用 |
-| `sci-execution-trace` | 记录指定输入的实际执行阶段 | 运行记录、事件与计时 |
-| `sci-dataflow` | 解释关键对象的来源、读写和生命周期 | 数据对象与读写/通信关系 |
-| `sci-visualization` | 将已有分析转换为可追溯图形 | 交互页面、图与源码联动 |
-| `sci-performance` | 分析热点、资源约束和 Roofline | 有单位与测量范围的性能证据 |
-| `sci-optimization` | 提出并验证受控优化实验 | 数值正确性与性能比较 |
-| `sci-experiment-log` | 维护版本、运行和实验记录 | 可复现台账和归档索引 |
+| `sci-workflow` | 总流程编排、依赖门禁与增量分析 | 随包同步全部核心脚本 |
+| `sci-project-intake` | 项目接入、统一根路径配置、安全护栏与赛题规则 | `init_project.py`, `project_config.py`, `generate_problem_rules.py` |
+| `sci-background-research` | 科学背景联网研究、多层次知识组织与配图/原理图 | `record_background.py` |
+| `sci-hardware` | **独立双线**：硬件官方资料研究与实际运行环境探测 | `hardware_manager.py` |
+| `sci-numerical-method` | 控制方程、离散方法、物理阶段划分与迭代层次 | `analyze_code_and_dataflow.py record-numerical` |
+| `sci-code-map` | Python AST 与 C/C++/CUDA/Fortran 源码扫描与双线映射 | `analyze_code_and_dataflow.py scan-code` |
+| `sci-execution-trace` | 实际程序动态调用追踪、迭代次数与时间线对照 | `analyze_code_and_dataflow.py trace-python` |
+| `sci-dataflow` | 关键数据对象、布局、RAW/WAR/WAW 依赖与数据流 | `analyze_code_and_dataflow.py scan-dataflow` |
+| `sci-performance` | Tier 1/2/3 剖析、热点归因、诚实 Roofline 与瓶颈诊断 | `ingest_perf.py`, `perf_model.py` |
+| `sci-idea-pool` | 优化思路池（手动/AI/文档提取/去重/状态与实验反馈） | `idea_pool.py` |
+| `sci-optimization` | 受控优化实施、赛题红线校验、正确性与加速比验收 | `experiment_runner.py`, `link_perf_opt.py` |
+| `sci-version-management` | 六类不可变版本快照、演化树、非破坏性恢复、分叉与五维对比 | `version_manager.py` |
+| `sci-experiment-log` | 实验台账、重复统计、失败留痕与一键复现入口 | `run_and_record.py`, `experiment_runner.py` |
+| `sci-visualization` | 12 视图统一工作台（离线 HTML + `127.0.0.1` 受控服务） | `render_viewer.py`, `workbench_server.py` |
 
-各 Skill 保持独立，只有总流程 Skill 负责路由。用户只请求背景解释时，不自动运行程序或展开性能优化。功能划分不是多代理指令，也不要求并发调用。
-
-## 部署形态与工作区组织（项目内嵌式 · 单赛题优先）
-
-本工具包采用**项目内嵌式**部署：每次只针对**当前单个科学计算赛题项目**使用，将本工具包直接放入该项目目录内（或通过 `--project-root` 指向该项目），分析产物沉淀在项目内的 `analysis/` 目录中；原始源代码保留在项目原位，不复制到分析目录，通过相对路径与 Git 提交关联：
+## 统一工作区与路径配置（`project.config.json`）
 
 ```text
 <当前赛题项目>/
-├── src/                           # 原始科学计算源代码（不复制到分析目录）
-├── references/                    # 赛题说明、论文、参考资料（按需存在）
-├── scientific-computing-toolkit/  # 本工具包本体（skills / scripts / contracts / schemas）
-└── analysis/                      # 当前赛题的分析产物（由 init_project.py --project-root 初始化）
-    ├── analysis.json              # 统一结构化事实源（含双轨运行、用户接受状态、可选主体图热区）
-    ├── PROBLEM_RULES.md           # 赛题规则文档（提供赛题后自动生成）
-    ├── versions/
-    │   ├── native/MANIFEST.json   # 不可变原始基线清单（永不直接修改）
-    │   └── opt/                   # 优化补丁与版本（按需写入）
-    ├── perf/                      # 三档性能剖析原始产物（按 run_id 归档）
-    ├── runs/                      # 运行日志、纯净基准与正确性结果
-    ├── experiments/               # 实验对比与 Perf↔优化溯源卡片
-    └── reports/                   # 离线交互报告与可视化产物
+├── src/                           # 原始科学计算源代码（只读保护，禁止覆盖）
+├── OT4SC/                         # 本工具包本体
+├── references/                    # 赛题说明、论文、参考资料
+├── project.config.json            # 全局统一根路径配置与安全策略
+├── analysis/
+│   ├── analysis.json              # v2.0 统一结构化事实源（兼容 v1.0 无损迁移）
+│   ├── PROBLEM_RULES.md           # 赛题规则文档
+│   ├── background/                # 科学背景报告、配图与原理示意图
+│   ├── hardware/{research,probing}/ # 硬件官方资料与实际探测（严格独立）
+│   ├── physical/ code/ dataflow/ performance/ ideas/ runs/ experiments/ reports/
+├── versions/                      # 版本管理根目录（可独立自定义）
+│   ├── index.json                 # 全局版本索引与回退日志
+│   ├── native/                    # 不可变原始基线快照
+│   ├── annotated/                 # 插桩/注解版本
+│   ├── experimental/              # 实验版本（含失败与退化留痕）
+│   └── optimized/                 # 已接受优化版本（默认优化根路径，可独立自定义）
+└── build/                         # 编译产物
 ```
-
-各阶段人类可读报告（如 `01_background/report.md`、`02_physical_process/report.md`）按需在 `analysis/` 下创建，不提前生成大量空目录。
 
 ## 快速开始
 
-Python 3.10+。初始化、渲染和安装只依赖标准库；数据校验需要 `jsonschema`，Skill 格式校验需要 `PyYAML`。
+Python 3.10+。核心初始化、扫描、版本管理、工作台渲染与服务仅依赖标准库；数据校验需 `jsonschema`，Skill 格式校验需 `PyYAML`。
 
 ```powershell
 python -m pip install -r requirements-dev.txt
-python scripts/init_project.py --project-root <当前赛题项目目录>
-python scripts/generate_problem_rules.py --workspace <当前赛题项目目录>/analysis --input ./problem.md
-python scripts/run_and_record.py --workspace <当前赛题项目目录>/analysis --run-id run-native-clean --version-role native --run-track clean_benchmark --cwd <当前赛题项目目录> --command "python solver.py" --repeats 3 --check-cmd "python verify.py"
-python scripts/merge_analysis.py <当前赛题项目目录>/analysis/analysis.json --patch ./patch.json --source-root <当前赛题项目目录>
-python scripts/ingest_perf.py --workspace <当前赛题项目目录>/analysis --run-id run-native-prof --input ./tier2-perf-stat.txt --tier tier2
-python scripts/link_perf_opt.py --workspace <当前赛题项目目录>/analysis --experiment exp-001 --perf perf/run-native-prof/tier2-perf-stat.txt --opt-file versions/opt/exp-001/opt.patch
-python scripts/validate_analysis.py <当前赛题项目目录>/analysis/analysis.json
-python scripts/render_viewer.py examples/minimal/analysis.json --source-root examples/minimal --output ./work/demo.html --overwrite
+
+# 1. 项目接入、统一根路径与赛题规则
+python scripts/init_project.py --project-root <项目目录>
+python scripts/generate_problem_rules.py --workspace <项目目录>/analysis --input ./problem.md --series ASC --allow-source-mod true --allow-mixed-precision false
+
+# 2. 科学背景与硬件双线研究（可并行）
+python scripts/record_background.py --workspace <项目目录>/analysis --input ./background.json --generate-schematic
+python scripts/hardware_manager.py record-research --workspace <项目目录>/analysis --input ./hw-research.json --generate-diagram --extract-ideas
+python scripts/hardware_manager.py probe --workspace <项目目录>/analysis --target-platform "<平台名>"
+
+# 3. 程序理解：源码扫描、数据流分析、动态执行追踪
+python scripts/analyze_code_and_dataflow.py scan-code --workspace <项目目录>/analysis
+python scripts/analyze_code_and_dataflow.py scan-dataflow --workspace <项目目录>/analysis
+python scripts/analyze_code_and_dataflow.py trace-python --workspace <项目目录>/analysis --run-id run-trace-01 --script <入口脚本.py>
+
+# 4. 不可变基线快照、纯净基线运行、性能建模与思路池
+python scripts/version_manager.py snapshot --workspace <项目目录>/analysis --version-id V0-native --role native --source-dir <项目目录>/src
+python scripts/run_and_record.py --workspace <项目目录>/analysis --run-id run-base-clean --version-role native --run-track clean_benchmark --cwd <项目目录>/src --command "python solver.py" --repeats 3 --check-cmd "python verify.py"
+python scripts/ingest_perf.py --workspace <项目目录>/analysis --run-id run-base-prof --input ./tier2-perf-stat.txt --tier tier2 --record-unprobed
+python scripts/perf_model.py --workspace <项目目录>/analysis --push-to-ideas
+python scripts/idea_pool.py add --workspace <项目目录>/analysis --title "缓存分块" --hypothesis "提升 L1/L2 命中率" --category memory
+
+# 5. 受控优化实验、用户接受、版本分叉与五维对比
+python scripts/experiment_runner.py start --workspace <项目目录>/analysis --exp-id exp-001 --parent V0-native --change "循环分块" --idea-id IDEA-001
+python scripts/experiment_runner.py run --workspace <项目目录>/analysis --exp-id exp-001 --baseline-run run-base-clean --candidate-run run-opt-001 --candidate-dir <优化目录> --command "python solver.py" --check-cmd "python verify.py" --repeats 3
+python scripts/experiment_runner.py decide --workspace <项目目录>/analysis --exp-id exp-001 --decision accepted
+python scripts/version_manager.py compare --workspace <项目目录>/analysis --ver-a V0-native --ver-b ver-exp-001
+
+# 6. 12 视图统一工作台（离线 HTML 与本地受控服务）
+python scripts/render_viewer.py <项目目录>/analysis/analysis.json --output <项目目录>/analysis/reports/workbench.html --overwrite
+python scripts/workbench_server.py --workspace <项目目录>/analysis --port 8765
+
+# 7. 旧版 v1.0 无损迁移、资源同步、测试与发布打包
+python scripts/migrate_analysis.py <旧版v1.0/analysis.json>
+python scripts/sync_resources.py
 python scripts/check_toolkit.py
 python -m unittest discover -s tests -v
 python scripts/install_skills.py
 python scripts/package_toolkit.py
 ```
 
-安装器默认将各目录复制到 `CODEX_HOME/skills`，未设置时使用用户目录下的 `.codex/skills`。已有内容完全一致时跳过；遇到不同的同名目录默认拒绝覆盖，升级时可显式传入 `--force`。使用 `--destination` 可改为其他技能目录。安装器不会修改 Codex 配置。
-
-在能够发现已安装 Skill 的会话中，可使用：
-
-```text
-使用 $sci-workflow 分析这个科学计算项目，先完成接入与算法/代码映射。
-使用 $sci-background-research 解释这个模型的现实背景，并标注来源。
-使用 $sci-dataflow 梳理指定场变量在主循环中的更新和使用。
-使用 $sci-performance 分析这些测量记录；缺少计数器时说明估计边界。
-```
-
-直接打开 [最小交互演示](examples/minimal/report.html) 可查看节点、关系、证据与源码高亮。示例中没有运行计时和优化收益。
-
-如果只复制单个 Skill，该 Skill 的指令和数据契约仍完整；工具包根目录的脚本不会自动随单个 Skill 安装。`sci-workflow` 自带初始化、校验和查看脚本。
-
-## 统一产物与扩展
-
-所有功能围绕 `analysis.json` 增量工作，通过稳定 ID 引用证据、算法、代码、数据、运行和实验。详见 [数据契约](contracts/data-contract.md) 和 [适配器约定](contracts/adapter-protocol.md)。JSON Schema 位于 `schemas/analysis.schema.json`。
-
-分析记录写入用户选定的输出目录。源码留在原项目中，通过提交标识、相对路径、行号和 SHA-256 建立映射。节点与源文件允许多对多关联。新增领域或编程语言时扩展适配器，保持核心关系和证据语义不变；专有字段写入 `extensions`。
-
-框架区分静态结构、运行事实、领域解释和待确认结论。只有拿到对应证据后才能报告真实运行时间或优化收益。演示数据只表达可从代码核对的结构关系，没有真实性能结论。
-
-开发修改公共契约或脚本后，运行 `python scripts/sync_resources.py` 更新独立 Skill 的随包资源，再运行检查。分发 ZIP 应包含本目录全部文件；安装只复制 `skills/` 中的独立 Skill。
+更多架构与扩展规范见 [开发者指南](DEVELOPER_GUIDE.md)、[数据契约 v2.0](contracts/data-contract.md)、[仓库审计报告](IMPLEMENTATION_AUDIT.md) 与 [发布说明](RELEASE_NOTES.md)。

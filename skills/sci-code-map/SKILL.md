@@ -17,6 +17,7 @@ description: 分析科学计算源码的入口、结构和关键引用，将物�
 - 图的粒度以可解释为准：入口、主要循环、算子/矩阵构建、求解、更新、输出。无需把所有库内部函数都展开。
 - **可选源码注解阶段（`native` → `annotated`）**：在用户授权下，可基于原始 `native` 版本创建只添加高密度物理/数学语义注释的 `annotated` 版本（不改计算逻辑、不复述显而易见语法、第三方依赖不修改）；完成后必须通过 `git diff` 与正确性验证确认零逻辑变更，再基于该版本推进优化。
 
-## 交付
+## 交付与脚本支撑
 
-交付关键代码结构、算法映射、源码定位和未消解分支。核对所有选中位置能在同一源码快照中打开，行范围和 hash 正确。后续源码变化时重新核对受影响映射。
+- 调用 `python scripts/analyze_code_and_dataflow.py scan-code --workspace <analysis目录> [--source-root <源码目录>]` 自动完成 Python AST 及 C/C++/CUDA/Fortran 函数、循环、并行区域（OpenMP/MPI/CUDA/SIMD）、文件 SHA-256 与静态 `possible_call` 扫描，并输出 `analysis/code/code-map.json`。
+- 交付关键代码结构、物理↔代码双线多对多映射、源码定位和未消解分支。核对所有选中位置能在同一源码快照中打开，行范围和 hash 正确。后续源码变化时重新核对受影响映射。
