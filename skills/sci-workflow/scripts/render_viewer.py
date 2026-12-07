@@ -1,12 +1,13 @@
-"""Render the offline 12-view OT4SC Unified Visualization Workbench with global version/stage selectors, dual-line view, honest Roofline, idea pool, and version evolution tree (Task 17)."""
+"""Render the offline 12-view OT4SC Unified Visualization Workbench with module-level incremental caching, global version/stage selectors, dual-line view, honest Roofline, idea pool, and version evolution tree (Task 17)."""
 import argparse
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
 import tempfile
 
-from analysis_io import inspect_source, load_analysis, source_path
+from analysis_io import atomic_write_json, inspect_source, load_analysis, source_path
 from project_config import load_project_config
 
 IMAGE_MIMES = {
@@ -85,51 +86,108 @@ def _collect_version_snapshots(data):
     return snaps
 
 
-def render(data, source_root=None, context_lines=4, asset_root=None, project_config=None, api_base=None):
-    _validate_render_input(data)
-    snapshots = {}
-    if source_root:
-        for source in data["sources"]:
-            try:
-                inspected = inspect_source(source_root, source)
-                lines = inspected["lines"]
-                start = max(1, source["start_line"] - context_lines)
-                end = min(len(lines), source["end_line"] + context_lines)
-                snippet_lines = [] if inspected["state"] == "stale" else lines[start - 1:end]
-                snapshots[source["id"]] = {
-                    "state": inspected["state"],
-                    "encoding": inspected["encoding"],
-                    "actual_sha256": inspected["actual_sha256"],
-                    "line_ending_mismatch": inspected["line_ending_mismatch"],
-                    "snippet_start": start,
-                    "snippet_lines": snippet_lines,
-                }
-            except (OSError, ValueError, UnicodeError) as exc:
-                snapshots[source["id"]] = {"state": "unavailable", "error": str(exc)}
+def _fingerprint(obj):
+    raw = json.dumps(obj, sort_keys=True, ensure_ascii=True, default=str).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _build_render_modules(data, source_root=None, context_lines=4, asset_root=None, cache=None, force_modules=None):
+    """Build or incrementally reuse cached render modules (sources, canvas, hardware_diagram, background_figures, version_snapshots)."""
+    cache = cache if isinstance(cache, dict) else {}
+    forced = set(force_modules or [])
+    rebuilt = []
+    reused = []
+    new_cache = {"fingerprints": {}, "modules": {}}
+    prev_fp = cache.get("fingerprints") or {}
+    prev_mod = cache.get("modules") or {}
+
+    def _get_or_build(mod_name, fp_input, builder):
+        fp = _fingerprint(fp_input)
+        new_cache["fingerprints"][mod_name] = fp
+        if mod_name not in forced and prev_fp.get(mod_name) == fp and mod_name in prev_mod:
+            reused.append(mod_name)
+            val = prev_mod[mod_name]
+        else:
+            rebuilt.append(mod_name)
+            val = builder()
+        new_cache["modules"][mod_name] = val
+        return val
+
+    def _build_sources():
+        snaps = {}
+        if source_root:
+            for source in data["sources"]:
+                try:
+                    inspected = inspect_source(source_root, source)
+                    lines = inspected["lines"]
+                    start = max(1, source["start_line"] - context_lines)
+                    end = min(len(lines), source["end_line"] + context_lines)
+                    snippet_lines = [] if inspected["state"] == "stale" else lines[start - 1:end]
+                    snaps[source["id"]] = {
+                        "state": inspected["state"],
+                        "encoding": inspected["encoding"],
+                        "actual_sha256": inspected["actual_sha256"],
+                        "line_ending_mismatch": inspected["line_ending_mismatch"],
+                        "snippet_start": start,
+                        "snippet_lines": snippet_lines,
+                    }
+                except (OSError, ValueError, UnicodeError) as exc:
+                    snaps[source["id"]] = {"state": "unavailable", "error": str(exc)}
+        return snaps
 
     asset_roots = [asset_root, source_root]
     canvas = data.get("visual_canvas")
-    canvas_asset = _embed_image_path(canvas.get("image_path"), asset_roots) if canvas else None
-
     hw = data.get("hardware") or {}
-    hw_diag_asset = _embed_image_path(hw.get("architecture_diagram"), asset_roots) if hw.get("architecture_diagram") else None
+    bg_figs = (data.get("background") or {}).get("figures", [])
 
-    bg_assets = {}
-    for fig in (data.get("background") or {}).get("figures", []):
-        fid = fig.get("id")
-        if fid and fig.get("image_path"):
-            bg_assets[fid] = _embed_image_path(fig["image_path"], asset_roots)
+    snapshots = _get_or_build(
+        "sources",
+        {"sources": data["sources"], "source_root": str(source_root) if source_root else None, "ctx": context_lines},
+        _build_sources,
+    )
+    canvas_asset = _get_or_build(
+        "visual_canvas",
+        {"canvas": canvas, "roots": [str(r) for r in asset_roots if r]},
+        lambda: _embed_image_path(canvas.get("image_path"), asset_roots) if canvas else None,
+    )
+    hw_diag_asset = _get_or_build(
+        "hardware_diagram",
+        {"diag": hw.get("architecture_diagram"), "roots": [str(r) for r in asset_roots if r]},
+        lambda: _embed_image_path(hw.get("architecture_diagram"), asset_roots) if hw.get("architecture_diagram") else None,
+    )
+    bg_assets = _get_or_build(
+        "background_figures",
+        {"figs": [(f.get("id"), f.get("image_path")) for f in bg_figs], "roots": [str(r) for r in asset_roots if r]},
+        lambda: {f["id"]: _embed_image_path(f["image_path"], asset_roots) for f in bg_figs if f.get("id") and f.get("image_path")},
+    )
+    version_snapshots = _get_or_build(
+        "version_snapshots",
+        [(v.get("id"), v.get("snapshot_dir"), v.get("source_revision")) for v in data.get("versions", [])],
+        lambda: _collect_version_snapshots(data),
+    )
+    return {
+        "snapshots": snapshots,
+        "canvas_asset": canvas_asset,
+        "hw_diag_asset": hw_diag_asset,
+        "bg_assets": bg_assets,
+        "version_snapshots": version_snapshots,
+        "cache": new_cache,
+        "rebuilt_modules": rebuilt,
+        "cached_modules": reused,
+    }
 
-    version_snapshots = _collect_version_snapshots(data)
 
+def render(data, source_root=None, context_lines=4, asset_root=None, project_config=None, api_base=None):
+    _validate_render_input(data)
+    mods = _build_render_modules(data, source_root=source_root, context_lines=context_lines, asset_root=asset_root)
     payload = json.dumps(
         {
             "analysis": data,
-            "snapshots": snapshots,
-            "canvas_asset": canvas_asset,
-            "hw_diag_asset": hw_diag_asset,
-            "bg_assets": bg_assets,
-            "version_snapshots": version_snapshots,
+            "snapshots": mods["snapshots"],
+            "canvas_asset": mods["canvas_asset"],
+            "hw_diag_asset": mods["hw_diag_asset"],
+            "bg_assets": mods["bg_assets"],
+            "version_snapshots": mods["version_snapshots"],
             "project_config": project_config,
             "api_base": api_base,
         },
@@ -137,6 +195,53 @@ def render(data, source_root=None, context_lines=4, asset_root=None, project_con
     )
     payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     return TEMPLATE.replace("__PAYLOAD__", payload)
+
+
+def render_incremental(
+    analysis_path,
+    output_path,
+    source_root=None,
+    asset_root=None,
+    project_config=None,
+    cache_path=None,
+    changed_modules=None,
+    overwrite=True,
+    api_base=None,
+):
+    """Incrementally render workbench HTML reusing cached snapshots/assets for unchanged modules (Task 17.18)."""
+    data = load_analysis(analysis_path)
+    _validate_render_input(data)
+    out = Path(output_path).resolve()
+    cpath = Path(cache_path).resolve() if cache_path else (out.parent / ".render_cache.json")
+    prev_cache = load_analysis(cpath) if cpath.is_file() else {}
+
+    mods = _build_render_modules(
+        data, source_root=source_root, asset_root=asset_root,
+        cache=prev_cache, force_modules=changed_modules,
+    )
+    payload = json.dumps(
+        {
+            "analysis": data,
+            "snapshots": mods["snapshots"],
+            "canvas_asset": mods["canvas_asset"],
+            "hw_diag_asset": mods["hw_diag_asset"],
+            "bg_assets": mods["bg_assets"],
+            "version_snapshots": mods["version_snapshots"],
+            "project_config": project_config,
+            "api_base": api_base,
+        },
+        ensure_ascii=True, allow_nan=False,
+    )
+    payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    html = TEMPLATE.replace("__PAYLOAD__", payload)
+    written = write_html(out, html, overwrite=overwrite)
+    atomic_write_json(cpath, mods["cache"])
+    return {
+        "output": str(written),
+        "cache_path": str(cpath),
+        "rebuilt_modules": mods["rebuilt_modules"],
+        "cached_modules": mods["cached_modules"],
+    }
 
 
 TEMPLATE = r'''<!doctype html>
@@ -872,14 +977,23 @@ def main():
     parser.add_argument("--source-root", type=Path)
     parser.add_argument("--asset-root", type=Path, help="Optional root directory for visual_canvas, hardware diagram, and background figures")
     parser.add_argument("--overwrite", action="store_true", help="Atomically replace an existing output HTML file")
+    parser.add_argument("--incremental", action="store_true", help="Use module-level incremental render cache (.render_cache.json)")
+    parser.add_argument("--changed-module", action="append", default=[], help="Force-rebuild a specific module (sources/visual_canvas/hardware_diagram/background_figures/version_snapshots)")
     args = parser.parse_args()
     try:
-        data = load_analysis(args.analysis)
         cfg = load_project_config(args.analysis.parent)
         src_root = args.source_root or (Path(cfg["paths"]["source_root"]) if cfg and Path(cfg["paths"]["source_root"]).is_dir() else None)
         asset_root = args.asset_root or args.analysis.parent
-        content = render(data, src_root, asset_root=asset_root, project_config=cfg)
-        print(write_html(args.output, content, overwrite=args.overwrite))
+        if args.incremental:
+            res = render_incremental(
+                args.analysis, args.output, source_root=src_root, asset_root=asset_root,
+                project_config=cfg, changed_modules=args.changed_module, overwrite=args.overwrite or True,
+            )
+            print(f"{res['output']} (rebuilt={res['rebuilt_modules']}, cached={res['cached_modules']})")
+        else:
+            data = load_analysis(args.analysis)
+            content = render(data, src_root, asset_root=asset_root, project_config=cfg)
+            print(write_html(args.output, content, overwrite=args.overwrite))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(1, f"Render failed: {exc}\n")
 

@@ -44,7 +44,21 @@ def _git_info(directory):
         return None, None, False
 
 
-def _snapshot_tree(src_dir, dst_dir):
+def _objects_root(vroot):
+    obj_root = Path(vroot).resolve() / "objects"
+    obj_root.mkdir(parents=True, exist_ok=True)
+    return obj_root
+
+
+def _store_object(objects_root, raw_bytes, digest):
+    blob = Path(objects_root) / digest[:2] / digest
+    if not blob.is_file():
+        blob.parent.mkdir(parents=True, exist_ok=True)
+        blob.write_bytes(raw_bytes)
+    return blob
+
+
+def _snapshot_tree(src_dir, dst_dir, objects_root=None, hardlink_dedup=False):
     src_dir, dst_dir = Path(src_dir).resolve(), Path(dst_dir).resolve()
     dst_dir.mkdir(parents=True, exist_ok=True)
     file_hashes = {}
@@ -57,8 +71,21 @@ def _snapshot_tree(src_dir, dst_dir):
         target = dst_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         raw = entry.read_bytes()
-        target.write_bytes(raw)
-        file_hashes[rel.as_posix()] = hashlib.sha256(raw).hexdigest()
+        digest = hashlib.sha256(raw).hexdigest()
+        if objects_root is not None:
+            blob = _store_object(objects_root, raw, digest)
+            if hardlink_dedup:
+                try:
+                    if target.exists():
+                        target.unlink()
+                    os.link(blob, target)
+                except OSError:
+                    target.write_bytes(raw)
+            else:
+                target.write_bytes(raw)
+        else:
+            target.write_bytes(raw)
+        file_hashes[rel.as_posix()] = digest
     return file_hashes
 
 
@@ -126,8 +153,9 @@ def create_snapshot(
     now_iso = _now_iso()
     git_commit, git_branch, _ = _git_info(src_dir)
 
-    # 1. Source snapshot + content hashes + patch vs parent
-    file_hashes = _snapshot_tree(src_dir, snap_dir / "source")
+    # 1. Source snapshot with content-addressed object deduplication + patch vs parent
+    objects_root = _objects_root(vroot)
+    file_hashes = _snapshot_tree(src_dir, snap_dir / "source", objects_root=objects_root, hardlink_dedup=True)
     atomic_write_json(snap_dir / "file_hashes.json", file_hashes)
     source_digest = hashlib.sha256(
         "\n".join(f"{k}:{v}" for k, v in sorted(file_hashes.items())).encode("utf-8")
@@ -460,11 +488,152 @@ def compare_versions(workspace, ver_a_id, ver_b_id):
     }
 
 
+def storage_stats(workspace):
+    """Report content-addressed deduplication savings across stored snapshots (Task 14.16)."""
+    vroot = _versions_root(workspace)
+    obj_root = vroot / "objects"
+    data = load_analysis(Path(workspace).resolve() / "analysis.json")
+    logical_files = 0
+    logical_bytes = 0
+    referenced_hashes = set()
+    for ver in data.get("versions", []):
+        sdir = ver.get("snapshot_dir")
+        if not sdir:
+            continue
+        fh_path = Path(sdir) / "file_hashes.json"
+        if not fh_path.is_file():
+            continue
+        fhashes = load_analysis(fh_path)
+        for rel, digest in fhashes.items():
+            logical_files += 1
+            referenced_hashes.add(digest)
+            blob = obj_root / digest[:2] / digest
+            if blob.is_file():
+                logical_bytes += blob.stat().st_size
+            else:
+                src_f = Path(sdir) / "source" / rel
+                if src_f.is_file():
+                    logical_bytes += src_f.stat().st_size
+
+    unique_objects = 0
+    unique_bytes = 0
+    if obj_root.is_dir():
+        for entry in obj_root.rglob("*"):
+            if entry.is_file():
+                unique_objects += 1
+                unique_bytes += entry.stat().st_size
+    saved = max(0, logical_bytes - unique_bytes)
+    ratio = round((logical_bytes / unique_bytes), 3) if unique_bytes > 0 else 1.0
+    return {
+        "logical_files": logical_files,
+        "logical_bytes": logical_bytes,
+        "unique_objects": unique_objects,
+        "unique_bytes": unique_bytes,
+        "saved_bytes": saved,
+        "dedup_ratio": ratio,
+    }
+
+
+def list_git_worktrees(repo_dir):
+    """List active Git worktrees for a Git-backed scientific project (Task 14.05)."""
+    proc = subprocess.run(
+        ["git", "-C", str(Path(repo_dir).resolve()), "worktree", "list", "--porcelain"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"git worktree list failed: {proc.stderr.strip()}")
+    worktrees = []
+    cur = {}
+    for line in proc.stdout.splitlines():
+        if not line.strip():
+            if cur:
+                worktrees.append(cur)
+                cur = {}
+        elif line.startswith("worktree "):
+            cur["path"] = line.split(" ", 1)[1].strip()
+        elif line.startswith("HEAD "):
+            cur["head"] = line.split(" ", 1)[1].strip()
+        elif line.startswith("branch "):
+            cur["branch"] = line.split(" ", 1)[1].strip()
+        elif line.strip() == "detached":
+            cur["detached"] = True
+    if cur:
+        worktrees.append(cur)
+    return worktrees
+
+
+def create_git_worktree(
+    workspace,
+    repo_dir,
+    target_dir,
+    branch_name=None,
+    base_ref="HEAD",
+    version_id=None,
+    role="experimental",
+    parent_version_id=None,
+    description="",
+):
+    """Create an isolated Git worktree for optimization/experimentation and register an immutable version snapshot (Task 14.05)."""
+    workspace = Path(workspace).resolve()
+    repo = Path(repo_dir).resolve()
+    target = Path(target_dir).resolve()
+    cfg = load_project_config(workspace)
+    if cfg:
+        assert_safe_write_target(cfg, target)
+    if target.exists() and any(target.iterdir()):
+        raise FileExistsError(f"Worktree target directory is not empty: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    argv = ["git", "-C", str(repo), "worktree", "add"]
+    if branch_name:
+        argv.extend(["-b", branch_name, str(target), base_ref])
+    else:
+        argv.extend(["--detach", str(target), base_ref])
+
+    proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    if proc.returncode != 0:
+        raise RuntimeError(f"git worktree add failed: {proc.stderr.strip() or proc.stdout.strip()}")
+
+    ver_rec = None
+    if version_id:
+        ver_rec = create_snapshot(
+            workspace, version_id, role, target,
+            parent_version_id=parent_version_id,
+            description=description or f"Git worktree ({branch_name or base_ref})",
+        )
+        # Attach worktree path metadata
+        analysis_path = workspace / "analysis.json"
+        data = load_analysis(analysis_path)
+        rec = next(v for v in data["versions"] if v["id"] == version_id)
+        rec.setdefault("extensions", {})["worktree_path"] = str(target)
+        atomic_write_json(analysis_path, data)
+        ver_rec = rec
+
+    return {
+        "worktree_path": str(target),
+        "branch": branch_name,
+        "base_ref": base_ref,
+        "version": ver_rec,
+    }
+
+
+def remove_git_worktree(repo_dir, target_dir, force=False):
+    """Safely detach/remove a managed Git worktree (Task 14.05)."""
+    argv = ["git", "-C", str(Path(repo_dir).resolve()), "worktree", "remove"]
+    if force:
+        argv.append("--force")
+    argv.append(str(Path(target_dir).resolve()))
+    proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
+    if proc.returncode != 0:
+        raise RuntimeError(f"git worktree remove failed: {proc.stderr.strip() or proc.stdout.strip()}")
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_snap = sub.add_parser("snapshot", help="Create a 6-category immutable version snapshot")
+    p_snap = sub.add_parser("snapshot", help="Create a 6-category immutable version snapshot with content dedup")
     p_snap.add_argument("--workspace", type=Path, required=True)
     p_snap.add_argument("--version-id", required=True)
     p_snap.add_argument("--role", choices=("native", "annotated", "experimental", "optimized"), required=True)
@@ -499,6 +668,28 @@ def main():
     p_cmp.add_argument("--ver-a", required=True)
     p_cmp.add_argument("--ver-b", required=True)
 
+    p_st = sub.add_parser("storage-stats", help="Show content-addressed object store deduplication stats")
+    p_st.add_argument("--workspace", type=Path, required=True)
+
+    p_wt_add = sub.add_parser("worktree-add", help="Create an isolated Git worktree for a version branch")
+    p_wt_add.add_argument("--workspace", type=Path, required=True)
+    p_wt_add.add_argument("--repo-dir", type=Path, required=True)
+    p_wt_add.add_argument("--target-dir", type=Path, required=True)
+    p_wt_add.add_argument("--branch")
+    p_wt_add.add_argument("--base-ref", default="HEAD")
+    p_wt_add.add_argument("--version-id")
+    p_wt_add.add_argument("--role", choices=("annotated", "experimental", "optimized"), default="experimental")
+    p_wt_add.add_argument("--parent")
+    p_wt_add.add_argument("--description", default="")
+
+    p_wt_ls = sub.add_parser("worktree-list", help="List Git worktrees")
+    p_wt_ls.add_argument("--repo-dir", type=Path, required=True)
+
+    p_wt_rm = sub.add_parser("worktree-remove", help="Remove a Git worktree")
+    p_wt_rm.add_argument("--repo-dir", type=Path, required=True)
+    p_wt_rm.add_argument("--target-dir", type=Path, required=True)
+    p_wt_rm.add_argument("--force", action="store_true")
+
     args = parser.parse_args()
     try:
         if args.cmd == "snapshot":
@@ -527,6 +718,23 @@ def main():
         elif args.cmd == "compare":
             res = compare_versions(args.workspace, args.ver_a, args.ver_b)
             print(f"COMPARE {args.ver_a} vs {args.ver_b}: modified_files={len(res['source_diff']['modified'])}, comparable={res['performance_diff']['comparable']}, speedup={res['performance_diff']['speedup']}")
+        elif args.cmd == "storage-stats":
+            st = storage_stats(args.workspace)
+            print(f"STORAGE: logical={st['logical_bytes']}B unique={st['unique_bytes']}B saved={st['saved_bytes']}B ratio={st['dedup_ratio']}x")
+        elif args.cmd == "worktree-add":
+            res = create_git_worktree(
+                args.workspace, args.repo_dir, args.target_dir,
+                branch_name=args.branch, base_ref=args.base_ref,
+                version_id=args.version_id, role=args.role,
+                parent_version_id=args.parent, description=args.description,
+            )
+            print(f"PASS: worktree created at {res['worktree_path']} (branch={res['branch']})")
+        elif args.cmd == "worktree-list":
+            for wt in list_git_worktrees(args.repo_dir):
+                print(wt)
+        elif args.cmd == "worktree-remove":
+            remove_git_worktree(args.repo_dir, args.target_dir, force=args.force)
+            print(f"PASS: removed worktree {args.target_dir}")
     except (OSError, ValueError, RuntimeError) as exc:
         parser.exit(1, f"Version operation failed: {exc}\n")
 

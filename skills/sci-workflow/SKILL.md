@@ -37,6 +37,6 @@ description: 按用户目标编排科学计算程序的项目接入、背景、�
 
 ## 随包脚本清单（相对本 Skill 目录 `scripts/`）
 - 基础与迁移：`init_project.py`, `project_config.py`, `analysis_io.py`, `merge_analysis.py`, `validate_analysis.py`, `migrate_analysis.py`, `generate_problem_rules.py`
-- 科学、硬件与程序分析：`record_background.py`, `hardware_manager.py`, `analyze_code_and_dataflow.py`
+- 科学、硬件与程序分析：`record_background.py`, `web_research.py`, `hardware_manager.py`, `analyze_code_and_dataflow.py`, `stage_instrument.py`
 - 性能、思路、优化与版本：`run_and_record.py`, `ingest_perf.py`, `perf_model.py`, `idea_pool.py`, `link_perf_opt.py`, `version_manager.py`, `experiment_runner.py`
 - 可视化工作台：`render_viewer.py`, `workbench_server.py`

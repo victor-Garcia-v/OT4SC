@@ -21,8 +21,8 @@ def resource_pairs():
     yield ROOT / "schemas/analysis.schema.json", workflow / "references/analysis.schema.json"
     for name in (
         "init_project.py", "analysis_io.py", "project_config.py", "validate_analysis.py",
-        "merge_analysis.py", "migrate_analysis.py", "record_background.py",
-        "hardware_manager.py", "analyze_code_and_dataflow.py", "perf_model.py",
+        "merge_analysis.py", "migrate_analysis.py", "record_background.py", "web_research.py",
+        "hardware_manager.py", "analyze_code_and_dataflow.py", "stage_instrument.py", "perf_model.py",
         "idea_pool.py", "version_manager.py", "experiment_runner.py",
         "generate_problem_rules.py", "run_and_record.py", "ingest_perf.py",
         "link_perf_opt.py", "render_viewer.py", "workbench_server.py",

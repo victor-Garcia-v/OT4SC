@@ -155,8 +155,46 @@ def _scan_generic_source(rel_path, text, sha256_hex, lang):
     return funcs, calls_by_func, has_entry, parallel_hits
 
 
-def scan_codebase(workspace, source_root=None):
-    """Scan source_root to extract languages, build files, functions, loops, parallel regions, sources, and possible_call edges (Task 08)."""
+def parse_compile_commands(compile_db_path):
+    """Parse a Clang/CMake compile_commands.json compilation database (Task 08.03)."""
+    db_path = Path(compile_db_path).resolve()
+    if not db_path.is_file():
+        return None
+    raw_entries = load_analysis(db_path)
+    if not isinstance(raw_entries, list):
+        return None
+    units = []
+    compilers = set()
+    opt_flags = set()
+    defines = set()
+    for entry in raw_entries:
+        if not isinstance(entry, dict):
+            continue
+        cmd_tokens = entry.get("arguments") or (entry.get("command", "").split())
+        if cmd_tokens:
+            compilers.add(Path(cmd_tokens[0]).name)
+        for tok in cmd_tokens[1:]:
+            if re.match(r"^-O[0-3sfast]+$|^-march=|^-mtune=|^-fopenmp$|^-ffast-math$|^-mavx|^-mfma", tok):
+                opt_flags.add(tok)
+            elif tok.startswith("-D"):
+                defines.add(tok[2:])
+        units.append({
+            "file": entry.get("file"),
+            "directory": entry.get("directory"),
+            "compiler": Path(cmd_tokens[0]).name if cmd_tokens else None,
+        })
+    return {
+        "path": str(db_path),
+        "translation_unit_count": len(units),
+        "compilers": sorted(compilers),
+        "optimization_flags": sorted(opt_flags),
+        "defines": sorted(defines),
+        "units": units[:200],
+    }
+
+
+def scan_codebase(workspace, source_root=None, compile_db=None):
+    """Scan source_root (+ optional compile_commands.json) to extract languages, build files, functions, loops, parallel regions, sources, and possible_call edges (Task 08)."""
     workspace = Path(workspace).resolve()
     analysis_path = workspace / "analysis.json"
     if not analysis_path.is_file():
@@ -168,6 +206,19 @@ def scan_codebase(workspace, source_root=None):
     )
     if not src_root.is_dir():
         raise FileNotFoundError(f"source_root not found: {src_root}")
+
+    # Auto-discover compile_commands.json if not explicitly supplied
+    db_candidates = [compile_db] if compile_db else [
+        src_root / "compile_commands.json",
+        workspace.parent / "compile_commands.json",
+        (Path(cfg["paths"]["build_root"]) / "compile_commands.json") if cfg else None,
+    ]
+    compile_db_info = None
+    for cand in db_candidates:
+        if cand and Path(cand).is_file():
+            compile_db_info = parse_compile_commands(cand)
+            if compile_db_info:
+                break
 
     files, build_files = _iter_source_files(src_root)
     all_funcs = []
@@ -263,6 +314,18 @@ def scan_codebase(workspace, source_root=None):
 
     now_iso = _now_iso()
     data = load_analysis(analysis_path)
+    proj_patch = {}
+    if compile_db_info:
+        proj_patch = {
+            "environment": {
+                "compile_database": {
+                    "compilers": compile_db_info["compilers"],
+                    "optimization_flags": compile_db_info["optimization_flags"],
+                    "defines": compile_db_info["defines"],
+                    "translation_unit_count": compile_db_info["translation_unit_count"],
+                }
+            }
+        }
     patch = {
         "sources": sources,
         "evidence": evidence,
@@ -271,11 +334,13 @@ def scan_codebase(workspace, source_root=None):
         "analysis_status": {
             "code_map": {
                 "status": "source_confirmed" if nodes else "not_probed",
-                "summary": f"已静态扫描 {len(files)} 个源文件（语言: {', '.join(languages) or '无'}），识别 {len(nodes)} 个代码节点与 {len(edges)} 条静态调用边。",
+                "summary": f"已静态扫描 {len(files)} 个源文件（语言: {', '.join(languages) or '无'}），识别 {len(nodes)} 个代码节点与 {len(edges)} 条静态调用边" + (f"；已接入 compile_commands.json ({compile_db_info['translation_unit_count']} 单元)" if compile_db_info else "") + "。",
                 "updated_at": now_iso,
             }
         },
     }
+    if proj_patch:
+        patch["project"] = proj_patch
     merged = merge_analysis(data, patch, source_root=src_root, update_existing=True)
     errors = validate(merged, src_root)
     if errors:
@@ -288,6 +353,7 @@ def scan_codebase(workspace, source_root=None):
         "source_root": str(src_root),
         "languages": languages,
         "build_files": build_files,
+        "compile_database": compile_db_info,
         "entry_files": entries,
         "parallel_features": sorted(parallel_summary),
         "function_count": len(nodes),
@@ -297,8 +363,157 @@ def scan_codebase(workspace, source_root=None):
     return code_summary
 
 
+C_PTR_DECL_RE = re.compile(r"\b(double|float|int|long|size_t)\s*\*\s*(?:__restrict__\s+|restrict\s+)?([A-Za-z_][A-Za-z0-9_]*)")
+C_VEC_DECL_RE = re.compile(r"std::vector\s*<\s*([A-Za-z0-9_:\s]+)\s*>\s*&?\s*([A-Za-z_][A-Za-z0-9_]*)")
+C_STRUCT_RE = re.compile(r"struct\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{([^}]+)\}", re.S)
+C_MPI_CALL_RE = re.compile(r"\b(MPI_(?:Send|Recv|Isend|Irecv|Sendrecv|Allreduce|Reduce|Bcast|Gather|Scatter|Alltoall))\s*\(\s*([^,\n]+)")
+C_CUDA_MEMCPY_RE = re.compile(r"\b(cudaMemcpy(?:Async)?|hipMemcpy(?:Async)?)\s*\(\s*([^,]+),\s*([^,]+),[^,]+,\s*([A-Za-z0-9_]+)")
+FORTRAN_ARRAY_RE = re.compile(r"^\s*(real(?:\s*\([^)]+\))?|double\s+precision|integer(?:\s*\([^)]+\))?)[^!\n]*?(?:dimension\s*\(([^)]+)\)|allocatable)[^!\n]*::\s*([A-Za-z_][A-Za-z0-9_]*)", re.I | re.M)
+
+
+def _scan_c_like_dataflow(rel_path, text, sha256_hex, code_nodes_by_sym, data_objects, edges, sources, evidence):
+    lines = text.splitlines()
+    stem = Path(rel_path).stem
+
+    # 1. Detect AoS vs SoA struct layouts
+    for m in C_STRUCT_RE.finditer(text):
+        sname, body = m.group(1), m.group(2)
+        start_ln = text[:m.start()].count("\n") + 1
+        end_ln = text[:m.end()].count("\n") + 1
+        ptr_fields = len(re.findall(r"\*\s*[A-Za-z_]", body))
+        scalar_fields = len(re.findall(r"\b(?:double|float|int)\s+[A-Za-z_]", body))
+        layout = "SoA" if ptr_fields >= 2 else ("AoS" if scalar_fields >= 2 else "unknown")
+        obj_id = _slug(f"data-{stem}-struct-{sname}")
+        src_id = _slug(f"src-df-{stem}-struct-{sname}")
+        ev_id = _slug(f"ev-df-{stem}-struct-{sname}")
+        sources.append({"id": src_id, "path": rel_path, "start_line": start_ln, "end_line": end_ln, "sha256": sha256_hex, "symbol": f"struct {sname}"})
+        evidence.append({"id": ev_id, "kind": "source", "source_origin": "source_analysis", "locator": f"{rel_path}:{start_ln}-{end_ln}", "scope": f"C/C++/CUDA 结构体布局识别 ({layout}): {sname}", "source_ref": src_id})
+        data_objects[obj_id] = {
+            "id": obj_id, "label": f"结构体 {sname} ({Path(rel_path).name})",
+            "meaning": f"在 {rel_path} 中定义的数据结构 `struct {sname}`（内存布局识别为 {layout}）",
+            "dtype": f"struct {sname}", "shape": ["N"], "ownership": "host/device struct",
+            "memory_layout": layout, "measured_traffic_bytes": None, "measured_traffic_status": "not_probed",
+            "status": "observed", "probe_status": "source_confirmed", "source_origin": "source_analysis",
+            "evidence_ids": [ev_id], "source_refs": [src_id],
+        }
+
+    # 2. Scan functions for pointer/vector arrays, reads/writes, MPI communication & cudaMemcpy
+    mpi_targets = {}
+    for m in C_MPI_CALL_RE.finditer(text):
+        buf = re.sub(r"^[&\(\s*]+", "", m.group(2)).split("[")[0].split(")")[0].strip()
+        mpi_targets.setdefault(buf, set()).add(m.group(1))
+    gpu_transfers = {}
+    for m in C_CUDA_MEMCPY_RE.finditer(text):
+        api, dst, src_arg, direction = m.group(1), m.group(2).strip(), m.group(3).strip(), m.group(4).strip()
+        for arg in (dst, src_arg):
+            clean = re.sub(r"^[&\(\s*]+", "", arg).split("[")[0].strip()
+            gpu_transfers.setdefault(clean, set()).add(f"{api}({direction})")
+
+    for idx, line in enumerate(lines, start=1):
+        m_fn = C_FUNC_RE.match(line)
+        if not m_fn or m_fn.group(1) in ("if", "for", "while", "switch", "catch"):
+            continue
+        fn_name = m_fn.group(1)
+        depth = line.count("{") - line.count("}")
+        end_line = idx
+        for j in range(idx + 1, len(lines) + 1):
+            depth += lines[j - 1].count("{") - lines[j - 1].count("}")
+            end_line = j
+            if depth <= 0:
+                break
+        body = "\n".join(lines[idx - 1:end_line])
+        code_node_id = code_nodes_by_sym.get(fn_name)
+        vars_found = {}
+        for dtype, vname in C_PTR_DECL_RE.findall(body):
+            vars_found[vname] = f"{dtype}*"
+        for dtype, vname in C_VEC_DECL_RE.findall(body):
+            vars_found[vname] = f"std::vector<{dtype.strip()}>"
+
+        for vname, dtype in sorted(vars_found.items()):
+            obj_id = _slug(f"data-{stem}-{vname}")
+            src_id = _slug(f"src-df-{stem}-{fn_name}-{vname}")
+            ev_id = _slug(f"ev-df-{stem}-{fn_name}-{vname}")
+            sources.append({"id": src_id, "path": rel_path, "start_line": idx, "end_line": end_line, "sha256": sha256_hex, "symbol": f"{fn_name}:{vname}"})
+            evidence.append({"id": ev_id, "kind": "source", "source_origin": "source_analysis", "locator": f"{rel_path}:{idx}-{end_line}", "scope": f"C/C++/CUDA 数据流扫描：{fn_name} 中数组/缓冲区 {vname}", "source_ref": src_id})
+            has_write = bool(re.search(rf"\b{re.escape(vname)}\s*\[[^\]]+\]\s*(?:[+\-*/]?=)(?!=)", body))
+            has_read = bool(re.search(rf"(?:[=(,+\-*/]\s*){re.escape(vname)}\s*\[", body))
+            deps = []
+            if has_write and has_read:
+                deps.append({"kind": "RAW", "from_stage": fn_name, "to_stage": fn_name, "notes": "函数内同时读写该缓冲区"})
+            elif has_write:
+                deps.append({"kind": "WAW", "from_stage": fn_name, "to_stage": "next_consumer", "notes": "函数写入该缓冲区"})
+
+            comm_str = ", ".join(sorted(mpi_targets.get(vname, set())))
+            dev_str = ", ".join(sorted(gpu_transfers.get(vname, set())))
+            par_dist = "OpenMP shared" if "#pragma omp" in body else ("GPU device/host" if dev_str else ("MPI distributed" if comm_str else "single process"))
+
+            if obj_id not in data_objects:
+                rec = {
+                    "id": obj_id, "label": f"缓冲区 {vname} ({Path(rel_path).name})",
+                    "meaning": f"在 {rel_path}::{fn_name}() 中使用的数组/缓冲区 `{vname}`",
+                    "dtype": dtype, "shape": ["N"], "ownership": par_dist,
+                    "memory_layout": "contiguous_1d", "dependencies": deps,
+                    "parallel_distribution": par_dist,
+                    "measured_traffic_bytes": None, "measured_traffic_status": "not_probed",
+                    "status": "observed", "probe_status": "source_confirmed", "source_origin": "source_analysis",
+                    "evidence_ids": [ev_id], "source_refs": [src_id],
+                }
+                if comm_str:
+                    rec["comm_pattern"] = comm_str
+                if dev_str:
+                    rec["device_transfer"] = dev_str
+                data_objects[obj_id] = rec
+            else:
+                if ev_id not in data_objects[obj_id]["evidence_ids"]:
+                    data_objects[obj_id]["evidence_ids"].append(ev_id)
+                if src_id not in data_objects[obj_id]["source_refs"]:
+                    data_objects[obj_id]["source_refs"].append(src_id)
+                if comm_str and not data_objects[obj_id].get("comm_pattern"):
+                    data_objects[obj_id]["comm_pattern"] = comm_str
+                if dev_str and not data_objects[obj_id].get("device_transfer"):
+                    data_objects[obj_id]["device_transfer"] = dev_str
+
+            if code_node_id:
+                rel = "updates" if (has_write and has_read) else ("writes" if has_write else "reads")
+                edges.append({
+                    "id": _slug(f"edge-df-{code_node_id}-{rel}-{obj_id}"),
+                    "from": code_node_id, "to": obj_id, "relation": rel,
+                    "status": "observed", "probe_status": "source_confirmed",
+                    "source_origin": "source_analysis", "evidence_ids": [ev_id],
+                })
+                if comm_str:
+                    edges.append({
+                        "id": _slug(f"edge-comm-{code_node_id}-{obj_id}"),
+                        "from": code_node_id, "to": obj_id, "relation": "communicates",
+                        "status": "observed", "probe_status": "source_confirmed",
+                        "source_origin": "source_analysis", "evidence_ids": [ev_id],
+                    })
+
+
+def _scan_fortran_dataflow(rel_path, text, sha256_hex, data_objects, sources, evidence):
+    stem = Path(rel_path).stem
+    for m in FORTRAN_ARRAY_RE.finditer(text):
+        dtype, dims, vname = m.group(1).strip(), (m.group(2) or "allocatable").strip(), m.group(3).strip()
+        ln = text[:m.start()].count("\n") + 1
+        obj_id = _slug(f"data-{stem}-{vname}")
+        src_id = _slug(f"src-df-{stem}-{vname}")
+        ev_id = _slug(f"ev-df-{stem}-{vname}")
+        sources.append({"id": src_id, "path": rel_path, "start_line": ln, "end_line": ln, "sha256": sha256_hex, "symbol": vname})
+        evidence.append({"id": ev_id, "kind": "source", "source_origin": "source_analysis", "locator": f"{rel_path}:{ln}-{ln}", "scope": f"Fortran 数组声明扫描: {vname}", "source_ref": src_id})
+        if obj_id not in data_objects:
+            data_objects[obj_id] = {
+                "id": obj_id, "label": f"Fortran 数组 {vname} ({Path(rel_path).name})",
+                "meaning": f"在 {rel_path} 中声明的 Fortran 数值数组 `{vname}`",
+                "dtype": dtype, "shape": [d.strip() for d in dims.split(",")], "ownership": "fortran module/subroutine",
+                "memory_layout": "multidim" if "," in dims else "contiguous_1d",
+                "measured_traffic_bytes": None, "measured_traffic_status": "not_probed",
+                "status": "observed", "probe_status": "source_confirmed", "source_origin": "source_analysis",
+                "evidence_ids": [ev_id], "source_refs": [src_id],
+            }
+
+
 def scan_dataflow(workspace, source_root=None):
-    """Analyze Python AST array/field parameters, mutations, reads/writes/updates edges, and RAW/WAR/WAW dependencies (Task 10)."""
+    """Analyze Python, C/C++, CUDA, and Fortran array/field objects, layouts (AoS/SoA), reads/writes/updates, MPI/GPU transfers, and RAW/WAW dependencies (Task 10)."""
     workspace = Path(workspace).resolve()
     analysis_path = workspace / "analysis.json"
     if not analysis_path.is_file():
@@ -322,11 +537,17 @@ def scan_dataflow(workspace, source_root=None):
     evidence = []
 
     for file_path, rel_path, lang in files:
-        if lang != "python":
-            continue
         raw = file_path.read_bytes()
         sha256_hex = hashlib.sha256(raw).hexdigest()
         text, _ = decode_source_bytes(raw)
+        if lang in ("c", "cpp", "cuda"):
+            _scan_c_like_dataflow(rel_path, text, sha256_hex, code_nodes_by_sym, data_objects, edges, sources, evidence)
+            continue
+        if lang == "fortran":
+            _scan_fortran_dataflow(rel_path, text, sha256_hex, data_objects, sources, evidence)
+            continue
+        if lang != "python":
+            continue
         tree = ast.parse(text, filename=rel_path)
 
         for node in ast.walk(tree):
@@ -689,9 +910,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_code = sub.add_parser("scan-code", help="Static code, loop, call & parallel scanner (Task 08)")
+    p_code = sub.add_parser("scan-code", help="Static code, loop, call, compile_commands.json & parallel scanner (Task 08)")
     p_code.add_argument("--workspace", type=Path, required=True)
     p_code.add_argument("--source-root", type=Path)
+    p_code.add_argument("--compile-db", type=Path, help="Optional explicit path to compile_commands.json")
 
     p_df = sub.add_parser("scan-dataflow", help="Static dataflow & dependency analyzer (Task 10)")
     p_df.add_argument("--workspace", type=Path, required=True)
@@ -712,7 +934,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.cmd == "scan-code":
-            res = scan_codebase(args.workspace, args.source_root)
+            res = scan_codebase(args.workspace, args.source_root, compile_db=args.compile_db)
             print(f"PASS: scanned {res['function_count']} code nodes, {res['static_call_edges']} static calls")
         elif args.cmd == "scan-dataflow":
             res = scan_dataflow(args.workspace, args.source_root)

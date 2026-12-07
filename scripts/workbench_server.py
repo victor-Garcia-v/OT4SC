@@ -8,7 +8,7 @@ from analysis_io import load_analysis
 from experiment_runner import decide_experiment
 from idea_pool import add_idea, update_idea
 from project_config import load_project_config
-from render_viewer import render, write_html
+from render_viewer import render, render_incremental, write_html
 from version_manager import compare_versions, fork_version, restore_version
 
 
@@ -76,10 +76,13 @@ def dispatch_request(workspace, method, path, body=None, source_root=None, repor
                 res = decide_experiment(workspace, payload["experiment_id"], payload["decision"], notes=payload.get("notes", ""))
                 return _json_resp(200, {"ok": True, "result": res})
             if path == "/api/rerender":
-                data = load_analysis(workspace / "analysis.json")
-                html = render(data, source_root=resolved_src, asset_root=workspace, project_config=cfg)
-                out = write_html(resolved_out, html, overwrite=True)
-                return _json_resp(200, {"ok": True, "output": str(out)})
+                res = render_incremental(
+                    workspace / "analysis.json", resolved_out,
+                    source_root=resolved_src, asset_root=workspace,
+                    project_config=cfg, changed_modules=payload.get("changed_modules"),
+                    overwrite=True,
+                )
+                return _json_resp(200, {"ok": True, **res})
             return _json_resp(404, {"error": "Unknown API endpoint"})
 
         return _json_resp(405, {"error": f"Unsupported method: {method}"})

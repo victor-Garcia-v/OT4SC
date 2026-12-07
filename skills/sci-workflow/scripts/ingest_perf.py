@@ -159,6 +159,165 @@ def parse_perf_stat(text, include_unprobed=False):
     return records
 
 
+def parse_perf_report(text, top_n=15):
+    """Parse Linux `perf report --stdio --no-children` function hotspot percentages (Task 11.07)."""
+    records = []
+    line_re = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)%\s+\S+\s+\S+\s+\[.\]\s+(\S+)")
+    for line in text.splitlines():
+        m = line_re.match(line)
+        if m:
+            pct = _parse_number(m.group(1))
+            sym = m.group(2)
+            records.append({
+                "name": f"hotspot_{_slug(sym)}",
+                "value": pct,
+                "unit": "%",
+                "category": "full_probe",
+                "tier": "tier3",
+                "scope": f"perf report symbol {sym}",
+            })
+            if len(records) >= top_n:
+                break
+    return records
+
+
+def parse_likwid(text):
+    """Parse LIKWID (`likwid-perfctr`) table metrics: MFLOP/s, Memory bandwidth [MBytes/s], Memory data volume [GBytes]."""
+    records = []
+    row_re = re.compile(r"^\|\s*([^|]+?)\s*\|\s*([0-9][0-9,\.eE+-]*)\s*\|")
+    for line in text.splitlines():
+        m = row_re.match(line.strip())
+        if not m:
+            continue
+        label, val_raw = m.group(1).strip(), m.group(2).strip()
+        try:
+            val = _parse_number(val_raw)
+        except ValueError:
+            continue
+        low = label.lower()
+        if "dp [mflop/s]" in low or "sp [mflop/s]" in low:
+            records.append({"name": "app_gflops", "value": round(val / 1000.0, 4), "unit": "GFLOP/s", "category": "compute", "tier": "tier2", "scope": label})
+        elif "memory bandwidth" in low and "mbytes/s" in low:
+            records.append({"name": "memory_bandwidth", "value": round(val / 1000.0, 4), "unit": "GB/s", "category": "bandwidth", "tier": "tier2", "scope": label})
+        elif "memory data volume" in low and "gbytes" in low:
+            records.append({"name": "dram_bytes", "value": round(val * 1e9, 2), "unit": "B", "category": "bandwidth", "tier": "tier2", "scope": label})
+        elif "cpi" == low:
+            records.append({"name": "CPI", "value": val, "unit": "cycle/insn", "category": "hw_event", "tier": "tier2", "scope": label})
+        elif "operational intensity" in low:
+            records.append({"name": "arithmetic_intensity", "value": val, "unit": "FLOP/Byte", "category": "compute", "tier": "tier2", "scope": label})
+    return records
+
+
+def parse_nsys_stats(text):
+    """Parse NVIDIA Nsight Systems (`nsys stats` / cuda_gpu_kern_sum & cuda_gpu_mem_time_sum CSV or text)."""
+    records = []
+    kern_ns = 0.0
+    mem_ns = 0.0
+    mem_bytes = 0.0
+    lines = [l for l in text.splitlines() if l.strip()]
+    if any("," in l for l in lines[:5]):
+        reader = csv.DictReader(lines)
+        for row in reader:
+            norm = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
+            t_raw = norm.get("total time (ns)") or norm.get("total time (ms)") or ""
+            is_ms = "total time (ms)" in norm
+            if not t_raw:
+                continue
+            try:
+                t_val = _parse_number(t_raw)
+            except ValueError:
+                continue
+            t_ns = t_val * 1e6 if is_ms else t_val
+            op = norm.get("operation") or norm.get("name") or ""
+            if "memcpy" in op.lower() or "memset" in op.lower():
+                mem_ns += t_ns
+                b_raw = norm.get("total (mb)") or norm.get("total (bytes)") or ""
+                if b_raw:
+                    try:
+                        bv = _parse_number(b_raw)
+                        mem_bytes += bv * 1e6 if "total (mb)" in norm else bv
+                    except ValueError:
+                        pass
+            else:
+                kern_ns += t_ns
+    if kern_ns > 0:
+        records.append({"name": "compute_time", "value": round(kern_ns / 1e9, 6), "unit": "s", "category": "compute", "tier": "tier1", "scope": "nsys GPU kernel sum"})
+    if mem_ns > 0:
+        records.append({"name": "data_transfer_time", "value": round(mem_ns / 1e9, 6), "unit": "s", "category": "data_transfer", "tier": "tier1", "scope": "nsys GPU memcpy/memset sum"})
+    if mem_bytes > 0:
+        records.append({"name": "device_transfer_bytes", "value": round(mem_bytes, 2), "unit": "B", "category": "data_transfer", "tier": "tier1", "scope": "nsys GPU memcpy volume"})
+    return records
+
+
+def parse_ncu_csv(text):
+    """Parse NVIDIA Nsight Compute (`ncu --csv`) metric rows."""
+    records = []
+    lines = [l for l in text.splitlines() if l.strip() and not l.lstrip().startswith("==")]
+    reader = csv.DictReader(lines)
+    for row in reader:
+        norm = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
+        m_name = norm.get("metric name")
+        m_val = norm.get("metric value")
+        m_unit = norm.get("metric unit") or "count"
+        kernel = norm.get("kernel name") or "gpu_kernel"
+        if not m_name or not m_val:
+            continue
+        try:
+            val = _parse_number(m_val)
+        except ValueError:
+            continue
+        cat = "cache" if "hit_rate" in m_name else ("bandwidth" if "dram" in m_name else "full_probe")
+        records.append({
+            "name": _slug(m_name),
+            "value": val,
+            "unit": m_unit,
+            "category": cat,
+            "tier": "tier3",
+            "scope": f"ncu kernel {kernel[:48]}",
+        })
+    return records
+
+
+def parse_mpip(text):
+    """Parse mpiP report output: Aggregate AppTime, MPITime, MPI%, and aggregate message bytes."""
+    records = []
+    agg_re = re.compile(r"^\s*\*\s+([0-9\.eE+-]+)\s+([0-9\.eE+-]+)\s+([0-9\.eE+-]+)")
+    bytes_re = re.compile(r"Aggregate\s+Sent\s+Message\s+Size.*?([0-9][0-9,\.eE+-]+)\s*(bytes|KB|MB|GB)?", re.I)
+    for line in text.splitlines():
+        m = agg_re.match(line)
+        if m:
+            app_s, mpi_s, mpi_pct = _parse_number(m.group(1)), _parse_number(m.group(2)), _parse_number(m.group(3))
+            records.append({"name": "wall_time", "value": app_s, "unit": "s", "category": "wall_time", "tier": "tier1", "scope": "mpiP aggregate AppTime"})
+            records.append({"name": "comm_time", "value": mpi_s, "unit": "s", "category": "communication", "tier": "tier1", "scope": "mpiP aggregate MPITime"})
+            records.append({"name": "compute_time", "value": round(max(0.0, app_s - mpi_s), 6), "unit": "s", "category": "compute", "tier": "tier1", "scope": "mpiP AppTime - MPITime"})
+            records.append({"name": "mpi_time_pct", "value": mpi_pct, "unit": "%", "category": "communication", "tier": "tier1", "scope": "mpiP MPI%"})
+            break
+    mb = bytes_re.search(text)
+    if mb:
+        val = _parse_number(mb.group(1))
+        unit = (mb.group(2) or "bytes").lower()
+        mult = {"bytes": 1.0, "kb": 1e3, "mb": 1e6, "gb": 1e9}.get(unit, 1.0)
+        records.append({"name": "mpi_comm_bytes", "value": round(val * mult, 2), "unit": "B", "category": "communication", "tier": "tier1", "scope": "mpiP aggregate message bytes"})
+    return records
+
+
+def _detect_format(input_path, text):
+    if input_path.suffix.lower() == ".json":
+        return "json"
+    head = text[:1500]
+    if '"Metric Name"' in head or "Metric Name,Metric Unit" in head:
+        return "ncu"
+    if "Total Time (ns)" in head or "Total Time (ms)" in head:
+        return "nsys"
+    if "LIKWID" in head or "| Metric" in head or "DP [MFLOP/s]" in head:
+        return "likwid"
+    if "@ mpiP" in head or "AppTime" in head and "MPITime" in head:
+        return "mpip"
+    if "# Overhead" in head and "Command" in head and "Symbol" in head:
+        return "perf-report"
+    return "perf-stat"
+
+
 def _archive_perf_file(workspace, run_id, input_path):
     workspace = Path(workspace).resolve()
     input_path = Path(input_path).resolve()
@@ -177,7 +336,7 @@ def _archive_perf_file(workspace, run_id, input_path):
 
 def ingest_perf(workspace, run_id, input_file, tier="tier2", fmt="auto",
                 region_id=None, scope=None, tool=None, quality="measured",
-                record_unprobed=False):
+                record_unprobed=False, bind_data_object=None):
     if tier not in VALID_TIERS:
         raise ValueError(f"tier must be one of {VALID_TIERS}")
     workspace = Path(workspace).resolve()
@@ -198,9 +357,7 @@ def ingest_perf(workspace, run_id, input_file, tier="tier2", fmt="auto",
     raw_bytes = input_path.read_bytes()
     text, _ = decode_source_bytes(raw_bytes)
 
-    detected_fmt = fmt
-    if detected_fmt == "auto":
-        detected_fmt = "json" if input_path.suffix.lower() == ".json" else "perf-stat"
+    detected_fmt = _detect_format(input_path, text) if fmt == "auto" else fmt
 
     if detected_fmt == "json":
         def _reject_const(v):
@@ -217,6 +374,36 @@ def ingest_perf(workspace, run_id, input_file, tier="tier2", fmt="auto",
             raise ValueError(f"No valid perf stat counters found in {input_path.name}")
         tool_name = tool or "perf stat"
         default_scope = scope or f"{run_id} perf stat ({tier})"
+    elif detected_fmt == "perf-report":
+        records = parse_perf_report(text)
+        if not records:
+            raise ValueError(f"No valid perf report hotspots found in {input_path.name}")
+        tool_name = tool or "perf report"
+        default_scope = scope or f"{run_id} perf report ({tier})"
+    elif detected_fmt == "likwid":
+        records = parse_likwid(text)
+        if not records:
+            raise ValueError(f"No valid LIKWID metrics found in {input_path.name}")
+        tool_name = tool or "likwid-perfctr"
+        default_scope = scope or f"{run_id} likwid ({tier})"
+    elif detected_fmt == "nsys":
+        records = parse_nsys_stats(text)
+        if not records:
+            raise ValueError(f"No valid nsys stats metrics found in {input_path.name}")
+        tool_name = tool or "nsys"
+        default_scope = scope or f"{run_id} nsys ({tier})"
+    elif detected_fmt == "ncu":
+        records = parse_ncu_csv(text)
+        if not records:
+            raise ValueError(f"No valid ncu CSV metrics found in {input_path.name}")
+        tool_name = tool or "ncu"
+        default_scope = scope or f"{run_id} ncu ({tier})"
+    elif detected_fmt == "mpip":
+        records = parse_mpip(text)
+        if not records:
+            raise ValueError(f"No valid mpiP metrics found in {input_path.name}")
+        tool_name = tool or "mpiP"
+        default_scope = scope or f"{run_id} mpiP ({tier})"
     else:
         raise ValueError(f"Unsupported format: {detected_fmt}")
 
@@ -286,6 +473,22 @@ def ingest_perf(workspace, run_id, input_file, tier="tier2", fmt="auto",
         perf_list.append(rel_artifact)
     target_run["perf_artifacts"] = perf_list
 
+    # Bind real measured byte traffic to target data_object (Task 10.11)
+    if bind_data_object:
+        dobj = next((d for d in merged.get("data_objects", []) if d["id"] == bind_data_object), None)
+        if dobj is None:
+            raise ValueError(f"data_object not found for traffic binding: {bind_data_object}")
+        byte_metrics = [
+            m["value"] for m in new_metrics
+            if m.get("quality") == "measured" and m.get("value") is not None
+            and (m.get("unit") == "B" or "bytes" in m["name"].lower())
+        ]
+        if byte_metrics:
+            dobj["measured_traffic_bytes"] = float(sum(byte_metrics))
+            dobj["measured_traffic_status"] = "measured"
+            if ev_id not in dobj.setdefault("evidence_ids", []):
+                dobj["evidence_ids"].append(ev_id)
+
     errors = validate(merged)
     if errors:
         raise ValueError("Ingested perf data failed validation:\n" + "\n".join(errors))
@@ -297,19 +500,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, required=True, help="Analysis workspace containing analysis.json")
     parser.add_argument("--run-id", required=True, help="Executed run ID in analysis.json")
-    parser.add_argument("--input", type=Path, required=True, help="Perf output file (perf stat text/CSV or JSON)")
+    parser.add_argument("--input", type=Path, required=True, help="Perf output file (perf stat/report, likwid, nsys, ncu, mpiP, or JSON)")
     parser.add_argument("--tier", choices=VALID_TIERS, default="tier2", help="Profiling tier: tier1/tier2/tier3")
-    parser.add_argument("--format", choices=("auto", "perf-stat", "json"), default="auto")
+    parser.add_argument("--format", choices=("auto", "perf-stat", "perf-report", "likwid", "nsys", "ncu", "mpip", "json"), default="auto")
     parser.add_argument("--region-id", help="Optional node ID this measurement applies to")
     parser.add_argument("--scope", help="Optional measurement scope description")
     parser.add_argument("--tool", help="Optional profiler tool name")
     parser.add_argument("--record-unprobed", action="store_true", help="Record <not supported>/<not counted> perf stat counters with null value and probe_failed status")
+    parser.add_argument("--bind-data-object", help="Optional data_object ID to bind measured memory/memcpy/MPI traffic bytes")
     args = parser.parse_args()
     try:
         count, artifact, ev_id = ingest_perf(
             args.workspace, args.run_id, args.input,
             tier=args.tier, fmt=args.format, region_id=args.region_id,
             scope=args.scope, tool=args.tool, record_unprobed=args.record_unprobed,
+            bind_data_object=args.bind_data_object,
         )
         print(f"PASS: ingested {count} {args.tier} metrics from {artifact} (evidence={ev_id})")
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
