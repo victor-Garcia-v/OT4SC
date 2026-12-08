@@ -801,7 +801,7 @@
       "vendor": "KunPeng / ARM64 HPC",
       "architecture": "aarch64 (unverified on current host)"
     },
-    "architecture_diagram": "07_hardware/research/hardware_architecture.svg",
+    "architecture_diagram": "07_hardware/research/hardware_architecture.jpg",
     "roofline": {
       "theoretical_peak_gflops": null,
       "theoretical_bandwidth_gbs": null,
@@ -826,7 +826,7 @@
       "immutable": true,
       "parent_version_id": null,
       "description": "原始未修改科学计算程序基线（只读保护）。",
-      "created_at": "2026-12-08T13:18:37Z",
+      "created_at": "2026-12-08T13:28:05Z",
       "evidence_ids": []
     },
     {
@@ -834,14 +834,14 @@
       "role": "native",
       "path": "versions/native/V0-drivaer-native",
       "snapshot_dir": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\versions\\native\\V0-drivaer-native",
-      "source_revision": "62eedcb9e41cdbb292833a9cabc2cac6801d077e",
-      "git_commit": "62eedcb9e41cdbb292833a9cabc2cac6801d077e",
+      "source_revision": "a0d7201e4e9a94c053a81a7a577c99c894073828",
+      "git_commit": "a0d7201e4e9a94c053a81a7a577c99c894073828",
       "git_branch": "main",
       "patch_path": "versions/native/V0-drivaer-native/changes.patch",
       "immutable": true,
       "parent_version_id": null,
       "description": "OpenFOAM v2606 DrivAer 固定提交基线（95f0c8fd，0o444 只读对象库不可变快照）",
-      "created_at": "2026-12-08T13:18:38Z",
+      "created_at": "2026-12-08T13:28:05Z",
       "user_decision": "pending",
       "integrity_status": "verified",
       "snapshots": {
@@ -897,8 +897,8 @@
       "experiment_ids": [],
       "measured_results": [],
       "evidence_ids": [],
-      "created_at": "2026-12-08T13:18:38Z",
-      "updated_at": "2026-12-08T13:18:38Z",
+      "created_at": "2026-12-08T13:28:05Z",
+      "updated_at": "2026-12-08T13:28:05Z",
       "notes": ""
     },
     {
@@ -936,8 +936,8 @@
       "experiment_ids": [],
       "measured_results": [],
       "evidence_ids": [],
-      "created_at": "2026-12-08T13:18:38Z",
-      "updated_at": "2026-12-08T13:18:38Z",
+      "created_at": "2026-12-08T13:28:05Z",
+      "updated_at": "2026-12-08T13:28:05Z",
       "notes": ""
     },
     {
@@ -977,8 +977,8 @@
       "experiment_ids": [],
       "measured_results": [],
       "evidence_ids": [],
-      "created_at": "2026-12-08T13:18:38Z",
-      "updated_at": "2026-12-08T13:18:38Z",
+      "created_at": "2026-12-08T13:28:05Z",
+      "updated_at": "2026-12-08T13:28:05Z",
       "notes": ""
     }
   ],
@@ -986,57 +986,57 @@
     "intake": {
       "status": "unverified",
       "summary": "工作区已初始化，待核对源码版本、构建命令与赛题规则。",
-      "updated_at": "2026-12-08T13:18:37Z"
+      "updated_at": "2026-12-08T13:28:05Z"
     },
     "background": {
       "status": "source_confirmed",
       "summary": "已完成 01 科学背景报告、三步概念分镜图与文献溯源（可配置联网渠道已启用）。",
-      "updated_at": "2026-12-08T13:18:38Z"
+      "updated_at": "2026-12-08T13:28:05Z"
     },
     "hardware_research": {
       "status": "unverified",
       "summary": "已知目标环境使用 576 MPI 进程与 HBM 绑定，具体芯片官方峰值规格待确认。",
-      "updated_at": "2026-12-08T13:18:38Z"
+      "updated_at": "2026-12-08T13:28:05Z"
     },
     "hardware_probing": {
       "status": "not_probed",
       "summary": "尚未在目标计算节点探测硬件与实测微基准（严格保持 null）。",
-      "updated_at": "2026-12-08T13:18:38Z"
+      "updated_at": "2026-12-08T13:28:05Z"
     },
     "numerical_method": {
       "status": "source_confirmed",
       "summary": "稳态不可压缩 RANS + k-omega SST，采用有限体积法（FVM）与 SIMPLEC（consistent yes）压力-速度耦合迭代，21,303,139 单元、576 MPI 进程运行 200 步。",
-      "updated_at": "2026-12-08T13:18:38Z"
+      "updated_at": "2026-12-08T13:28:05Z"
     },
     "code_map": {
       "status": "source_confirmed",
       "summary": "已静态扫描 21 个源文件（语言: cpp；适配器: regex-fallback），识别 10 个代码节点与 0 条静态调用边。",
-      "updated_at": "2026-12-08T13:18:38Z"
+      "updated_at": "2026-12-08T13:28:05Z"
     },
     "execution_trace": {
       "status": "not_probed",
       "summary": "尚未执行程序运行与阶段计时。",
-      "updated_at": "2026-12-08T13:18:37Z"
+      "updated_at": "2026-12-08T13:28:05Z"
     },
     "dataflow": {
       "status": "source_confirmed",
       "summary": "已识别 U/p/phi 与 LDU 矩阵对象及非阻塞 halo 通信边界；插桩与硬件实测流量均保持 null。",
-      "updated_at": "2026-12-08T13:18:38Z"
+      "updated_at": "2026-12-08T13:28:05Z"
     },
     "performance": {
       "status": "not_probed",
       "summary": "识别 0 项实测热点，诊断 0 项瓶颈。",
-      "updated_at": "2026-12-08T13:18:38Z"
+      "updated_at": "2026-12-08T13:28:05Z"
     },
     "roofline": {
       "status": "insufficient_data",
       "summary": "缺少硬件实测峰值算力或实测内存带宽；缺少程序实测浮点性能或实测数据流量（算术强度），不生成 Roofline 实测性能点",
-      "updated_at": "2026-12-08T13:18:38Z"
+      "updated_at": "2026-12-08T13:28:05Z"
     },
     "optimization": {
       "status": "not_probed",
       "summary": "尚未开展受控优化实验。",
-      "updated_at": "2026-12-08T13:18:37Z"
+      "updated_at": "2026-12-08T13:28:05Z"
     }
   },
   "background": {
@@ -1453,6 +1453,14 @@
       "ev-of-code-map",
       "ev-drivaer-ref-readme"
     ]
+  },
+  "extensions": {
+    "execution_diagram": "03_code_analysis/execution_overview.png",
+    "dataflow_diagram": "04_data_parallelism/dataflow_overview.jpg",
+    "stage_images": {
+      "rear-separation": "02_physical_process/detail_01.png",
+      "min-unit": "02_physical_process/detail_02.png"
+    }
   },
   "visual_canvas": {
     "image_path": "02_physical_process/overview.png",

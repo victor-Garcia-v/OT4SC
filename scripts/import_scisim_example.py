@@ -276,6 +276,7 @@ def build_drivaer_workbench(repo_root=None, include_snapshot=True):
                     "notes": "启动脚本含 bind_hbm.sh 提示目标平台具备 HBM 内存，但具体型号与带宽待目标机核实",
                 },
             ],
+            "architecture_diagram": "07_hardware/research/hardware_architecture.jpg",
             "probing": [
                 {
                     "id": "hw-drivaer-probe-cpu",
@@ -303,7 +304,7 @@ def build_drivaer_workbench(repo_root=None, include_snapshot=True):
                 },
             ],
         },
-        generate_diagram=True,
+        generate_diagram=False,
         extract_ideas=False,
     )
 
@@ -583,6 +584,14 @@ def build_drivaer_workbench(repo_root=None, include_snapshot=True):
             "caption": "DrivAer 三厢车外部绕流概念总览（来自模块 02 hotspots.json 的 4 处多边形热区与编号标记）。",
             "alt": "三厢车朝左，蓝色来流分流绕过车顶与车底，琥珀色线在后窗离壁，淡蓝色尾流位于车尾下游。",
             "hotspots": canvas_hotspots,
+        },
+        "extensions": {
+            "execution_diagram": "03_code_analysis/execution_overview.png",
+            "dataflow_diagram": "04_data_parallelism/dataflow_overview.jpg",
+            "stage_images": {
+                "rear-separation": "02_physical_process/detail_01.png",
+                "min-unit": "02_physical_process/detail_02.png",
+            },
         },
         "gaps": [
             {

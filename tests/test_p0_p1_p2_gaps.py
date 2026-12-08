@@ -821,13 +821,15 @@ class P0P1P2GapClosureTests(unittest.TestCase):
                         self.assertLessEqual(rx + rw, vb_w + 1.0, f"rect exceeds SVG width in {svg_path.name}")
                         self.assertLessEqual(ry + rh, vb_h + 1.0, f"rect exceeds SVG height in {svg_path.name}")
 
-            # Verify 12-view Workbench HTML contains all views, adaptive SVG helpers, channel UI, 3-way traffic, and MPI stats
+            # Verify 12-view Workbench HTML contains all views, progressive-disclosure drawer, zero inline SVG, channel UI, 3-way traffic, and MPI stats
             html = render(load_analysis(ap), asset_root=proj / "analysis", project_config=load_project_config(proj / "analysis"))
+            self.assertNotIn("<svg", html.lower())
             for marker in (
                 "page-overview", "page-background", "page-hw-research", "page-hw-probing",
                 "page-physical", "page-dual", "page-execution", "page-dataflow",
                 "page-performance", "page-ideas", "page-experiments", "page-versions",
-                "wrapSvgLines", "getBBox", "renderResearchChannels", "理论字节量", "插桩访问量", "硬件实测流量",
+                "detail-drawer", "stage-tabs", "tree-node", "roofline-canvas",
+                "renderResearchChannels", "理论字节量", "插桩访问量", "硬件实测流量",
             ):
                 self.assertIn(marker, html)
 

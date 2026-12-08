@@ -77,18 +77,28 @@ class SciSimOptFusionTests(unittest.TestCase):
         bad["visual_canvas"]["hotspots"][0]["points"] = [[0.1, 0.1], [0.2, 0.2]]
         self.assertNotEqual(validate(bad), [])
 
-        # Rendered workbench embeds overview.png + polygon clip-path renderer + markers + all 12 views + channels
+        # Rendered workbench uses ONLY real raster images (ZERO inline <svg> or SVG data URIs!), slide-over drawer, progressive disclosure, and all 12 views
         cfg = load_project_config(ROOT / "analysis")
         html = render(data, source_root=src_root, asset_root=ROOT / "analysis", project_config=cfg)
+        self.assertNotIn("<svg", html.lower())
+        self.assertNotIn("data:image/svg+xml", html.lower())
+        self.assertIn("data:image/png;base64,", html)
+        self.assertIn("data:image/jpeg;base64,", html)
         for marker in (
             "SciSim-Opt 统一科学计算分析工作台",
             "hotspot-poly",
             "hotspot-marker",
             "hotspot-nav",
+            "detail-drawer",
+            "stage-tabs",
+            "tree-node",
+            "roofline-canvas",
             "nose-stagnation",
             "rear-separation",
             "OpenFOAM Docs",
             "Foam::lduMatrix::Amul",
+            "07_hardware/research/hardware_architecture.jpg",
+            "04_data_parallelism/dataflow_overview.jpg",
         ):
             self.assertIn(marker, html)
 

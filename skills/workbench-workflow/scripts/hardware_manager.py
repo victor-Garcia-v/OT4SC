@@ -159,7 +159,9 @@ def record_hardware_research(workspace, payload, generate_diagram=False, extract
     ideas_in = list(payload.get("optimization_ideas") or [])
 
     now_iso = _now_iso()
-    diag_rel = None
+    diag_rel = payload.get("architecture_diagram")
+    if diag_rel:
+        validate_relative_source_path(diag_rel)
     if generate_diagram:
         diag_path = res_dir / "hardware_architecture.svg"
         generate_hardware_diagram_svg(diag_path, target_platform, research_items)
