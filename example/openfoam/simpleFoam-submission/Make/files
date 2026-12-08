@@ -1,0 +1,4 @@
+matrices/lduMatrix/lduMatrix/lduMatrixATmul.C
+simpleFoam.C
+
+EXE = $(FOAM_USER_APPBIN)/simpleFoam

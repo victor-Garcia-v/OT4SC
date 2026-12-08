@@ -1,0 +1,151 @@
+{
+  "schema_version": "1.0",
+  "project": {
+    "id": "project-demo",
+    "name": "一维 Poisson / Jacobi 结构演示（无性能测量）",
+    "source_revision": "example-v1",
+    "source_root_hint": ".",
+    "commands": {
+      "demo": "python src/jacobi.py"
+    },
+    "environment": {},
+    "correctness_criteria": [
+      "教学输入单步更新应保持两个端点为零；该检查不代表完整求解收敛验证。"
+    ]
+  },
+  "evidence": [
+    {
+      "id": "ev-code",
+      "kind": "source",
+      "locator": "src/jacobi.py:4-10",
+      "scope": "jacobi_step 函数的静态结构；不证明性能或完整求解收敛",
+      "source_ref": "src-jacobi",
+      "version": "example-v1"
+    }
+  ],
+  "sources": [
+    {
+      "id": "src-jacobi",
+      "path": "src/jacobi.py",
+      "start_line": 4,
+      "end_line": 10,
+      "sha256": "10d3016785228748a19db86022d99f68f6e068fb480c7c3bd66549bee6c8a832",
+      "symbol": "jacobi_step"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "physical-poisson",
+      "kind": "physical",
+      "label": "一维 Poisson 方程 -u″ = f",
+      "description": "基于函数说明及差分表达式的模型解释；固定两端值。",
+      "status": "inferred",
+      "evidence_ids": [
+        "ev-code"
+      ],
+      "source_refs": [
+        "src-jacobi"
+      ]
+    },
+    {
+      "id": "algorithm-jacobi",
+      "kind": "algorithm",
+      "label": "使用旧状态进行一次 Jacobi 更新",
+      "description": "更新内点，保留端点；这里不包含外层收敛循环。",
+      "status": "inferred",
+      "evidence_ids": [
+        "ev-code"
+      ],
+      "source_refs": [
+        "src-jacobi"
+      ]
+    },
+    {
+      "id": "code-step",
+      "kind": "code",
+      "label": "jacobi_step 函数",
+      "status": "observed",
+      "evidence_ids": [
+        "ev-code"
+      ],
+      "source_refs": [
+        "src-jacobi"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-implements",
+      "from": "code-step",
+      "to": "algorithm-jacobi",
+      "relation": "implements",
+      "status": "inferred",
+      "evidence_ids": [
+        "ev-code"
+      ]
+    },
+    {
+      "id": "edge-model",
+      "from": "algorithm-jacobi",
+      "to": "physical-poisson",
+      "relation": "depends_on",
+      "status": "inferred",
+      "evidence_ids": [
+        "ev-code"
+      ]
+    },
+    {
+      "id": "edge-read",
+      "from": "code-step",
+      "to": "data-old",
+      "relation": "reads",
+      "status": "observed",
+      "evidence_ids": [
+        "ev-code"
+      ]
+    }
+  ],
+  "data_objects": [
+    {
+      "id": "data-old",
+      "label": "old：旧迭代状态",
+      "meaning": "内点更新读取的旧值；端点由复制保留",
+      "dtype": "Python numeric sequence",
+      "shape": [
+        "N >= 3"
+      ],
+      "ownership": "调用者传入，只读使用",
+      "time_level": "迭代 k",
+      "lifetime": "本函数调用内使用",
+      "status": "observed",
+      "evidence_ids": [
+        "ev-code"
+      ],
+      "source_refs": [
+        "src-jacobi"
+      ]
+    }
+  ],
+  "claims": [
+    {
+      "id": "claim-not-inplace",
+      "text": "函数先复制 old，再写入 new；不在原数组上更新内点。",
+      "status": "observed",
+      "evidence_ids": [
+        "ev-code"
+      ]
+    }
+  ],
+  "runs": [],
+  "metrics": [],
+  "experiments": [],
+  "gaps": [
+    {
+      "id": "gap-demo-runtime",
+      "stage": "execution",
+      "description": "此分析示例未记录真实程序运行、完整收敛过程或性能采样。",
+      "impact": "不能据此解释实际调用耗时或声称优化收益。",
+      "next_action": "接入真实项目后采集运行与测量证据。"
+    }
+  ]
+}

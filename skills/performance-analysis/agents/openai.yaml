@@ -1,0 +1,4 @@
+interface:
+  display_name: "纯净性能基线与诚实 Roofline 剖析"
+  short_description: "区分纯净基线与三档 Profiling 解析，按实测证据构建诚实 Roofline 模型。"
+  default_prompt: "使用 $performance-analysis 建立纯净性能基线、导入 perf/LIKWID/nsys/ncu/mpiP 并构建诚实 Roofline。"

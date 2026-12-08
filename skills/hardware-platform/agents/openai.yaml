@@ -1,0 +1,4 @@
+interface:
+  display_name: "硬件官方规格研究与目标节点实测"
+  short_description: "分离官方硬件规格调研与目标节点实际探测、微基准实测和 Roofline 上界。"
+  default_prompt: "使用 $hardware-platform 开展目标硬件官方资料调研与环境探测，严格分离理论规格与实测数据。"

@@ -1,0 +1,15 @@
+# Python caches & temporary outputs
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+dist/
+build/
+work/
+analysis/**/.render_cache.json
+analysis/runs/
+analysis/experiments/
+versions/
+!.gitkeep

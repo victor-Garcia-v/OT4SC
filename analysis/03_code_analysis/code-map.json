@@ -1,0 +1,73 @@
+{
+  "scanned_at": "2026-12-08T13:18:38Z",
+  "source_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\example\\openfoam\\simpleFoam-submission",
+  "languages": [
+    "cpp"
+  ],
+  "adapters_used": {
+    "createFields.H": "regex-fallback",
+    "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C": "regex-fallback",
+    "overSimpleFoam/continuityErrs.H": "regex-fallback",
+    "overSimpleFoam/createFields.H": "regex-fallback",
+    "overSimpleFoam/createOversetFields.H": "regex-fallback",
+    "overSimpleFoam/createUpdatedDynamicFvMesh.H": "regex-fallback",
+    "overSimpleFoam/overSimpleFoam.C": "regex-fallback",
+    "overSimpleFoam/pEqn.H": "regex-fallback",
+    "overSimpleFoam/UEqn.H": "regex-fallback",
+    "pEqn.H": "regex-fallback",
+    "porousSimpleFoam/createPorousZones.H": "regex-fallback",
+    "porousSimpleFoam/pEqn.H": "regex-fallback",
+    "porousSimpleFoam/porousSimpleFoam.C": "regex-fallback",
+    "porousSimpleFoam/setPorosityTreatment.H": "regex-fallback",
+    "porousSimpleFoam/UEqn.H": "regex-fallback",
+    "simpleFoam.C": "regex-fallback",
+    "SRFSimpleFoam/createFields.H": "regex-fallback",
+    "SRFSimpleFoam/pEqn.H": "regex-fallback",
+    "SRFSimpleFoam/SRFSimpleFoam.C": "regex-fallback",
+    "SRFSimpleFoam/UrelEqn.H": "regex-fallback",
+    "UEqn.H": "regex-fallback"
+  },
+  "fallback_reasons": {
+    "createFields.H": "clang executable not found on PATH",
+    "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C": "clang executable not found on PATH",
+    "overSimpleFoam/continuityErrs.H": "clang executable not found on PATH",
+    "overSimpleFoam/createFields.H": "clang executable not found on PATH",
+    "overSimpleFoam/createOversetFields.H": "clang executable not found on PATH",
+    "overSimpleFoam/createUpdatedDynamicFvMesh.H": "clang executable not found on PATH",
+    "overSimpleFoam/overSimpleFoam.C": "clang executable not found on PATH",
+    "overSimpleFoam/pEqn.H": "clang executable not found on PATH",
+    "overSimpleFoam/UEqn.H": "clang executable not found on PATH",
+    "pEqn.H": "clang executable not found on PATH",
+    "porousSimpleFoam/createPorousZones.H": "clang executable not found on PATH",
+    "porousSimpleFoam/pEqn.H": "clang executable not found on PATH",
+    "porousSimpleFoam/porousSimpleFoam.C": "clang executable not found on PATH",
+    "porousSimpleFoam/setPorosityTreatment.H": "clang executable not found on PATH",
+    "porousSimpleFoam/UEqn.H": "clang executable not found on PATH",
+    "simpleFoam.C": "clang executable not found on PATH",
+    "SRFSimpleFoam/createFields.H": "clang executable not found on PATH",
+    "SRFSimpleFoam/pEqn.H": "clang executable not found on PATH",
+    "SRFSimpleFoam/SRFSimpleFoam.C": "clang executable not found on PATH",
+    "SRFSimpleFoam/UrelEqn.H": "clang executable not found on PATH",
+    "UEqn.H": "clang executable not found on PATH"
+  },
+  "build_files": [
+    "Make/files",
+    "Make/options",
+    "overSimpleFoam/Make/files",
+    "overSimpleFoam/Make/options",
+    "porousSimpleFoam/Make/files",
+    "porousSimpleFoam/Make/options",
+    "SRFSimpleFoam/Make/files",
+    "SRFSimpleFoam/Make/options"
+  ],
+  "compile_database": null,
+  "entry_files": [
+    "overSimpleFoam/overSimpleFoam.C",
+    "porousSimpleFoam/porousSimpleFoam.C",
+    "simpleFoam.C",
+    "SRFSimpleFoam/SRFSimpleFoam.C"
+  ],
+  "parallel_features": [],
+  "function_count": 10,
+  "static_call_edges": 0
+}

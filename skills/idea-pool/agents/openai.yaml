@@ -1,0 +1,4 @@
+interface:
+  display_name: "多来源优化思路池与查重回流"
+  short_description: "管理用户、AI、文献、硬件与瓶颈来源的优化思路，支持抽取、查重合并与回流。"
+  default_prompt: "使用 $idea-pool 管理、抽取、查重合并当前项目的优化思路并关联实验实测反馈。"

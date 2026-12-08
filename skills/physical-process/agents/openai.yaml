@@ -1,0 +1,4 @@
+interface:
+  display_name: "物理模拟过程与最小计算单元"
+  short_description: "沿物理对象的真实变化梳理机理、控制方程、最小计算单元与核对线索。"
+  default_prompt: "使用 $physical-process 结合背景报告梳理当前算例的物理变化机理、最小计算单元与控制方程。"

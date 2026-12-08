@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>科学计算分析查看器</title>
+<style>
+:root{color-scheme:light;font-family:system-ui,"Microsoft YaHei",sans-serif;color:#203042;background:#f2f5f8}
+*{box-sizing:border-box}body{margin:0}header{padding:22px 28px;background:#132d46;color:#fff}h1{margin:0 0 8px;font-size:23px}p{line-height:1.6}
+main{display:grid;grid-template-columns:minmax(340px,48%) minmax(0,52%);gap:18px;padding:20px}section{background:white;border-radius:10px;padding:18px;min-width:0}
+button,select{font:inherit;padding:8px;border:1px solid #c7d5df;border-radius:5px;background:#fff;color:#203042}button{cursor:pointer}button:hover{background:#e8f3fc}
+.item{display:block;width:100%;text-align:left;margin:7px 0;overflow-wrap:anywhere}.muted{color:#526579;font-size:13px}.tag{display:inline-block;font-size:12px;margin:0 6px 6px 0;background:#edf3f8;padding:3px 7px;border-radius:4px}
+.tag-ok{background:#e3f5e8;color:#1d6336}.tag-warn{background:#fff1df;color:#8a4b0f}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:#f4f7fa;padding:12px;line-height:1.65;border-radius:6px}code{display:block;font-family:Consolas,monospace}.line{display:block}.highlight{background:#ffedaa;color:#242424}
+svg{display:block;width:100%;min-height:80px;background:#f7fafc;border-radius:6px}svg text{font:12px system-ui;pointer-events:none}svg g{cursor:pointer}
+.node-physical{fill:#eef6ec;stroke:#4f8a5b}.node-algorithm{fill:#f3effa;stroke:#7859a8}.node-code{fill:#e8f2fb;stroke:#467eb3}.node-stage{fill:#fff4e5;stroke:#c47a27}.node-data{fill:#eaf7f6;stroke:#2f8c8a}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px;font-size:12px;color:#3d5063}.warning{color:#92451b}
+.tier-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:10px 0 14px}
+.card{border:1px solid #d9e3ec;border-radius:8px;padding:10px 12px;background:#fafcfe}.card h4{margin:0 0 4px;font-size:13px}.card .big{font-size:18px;font-weight:600;color:#132d46}
+.bar-row{margin:8px 0}.bar-label{display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;gap:8px}.bar-track{height:10px;background:#e6eef5;border-radius:5px;overflow:hidden}.bar-fill{height:100%;border-radius:5px}
+.fill-compute{background:#2d6ca2}.fill-transfer{background:#d9822b}.fill-cache{background:#2f8c8a}.fill-hw{background:#6b5ca5}
+.perf-block{border-top:1px solid #e6edf3;padding-top:12px;margin-top:14px}
+.trace-card{border:1px solid #d5e2ee;border-left:4px solid #2d6ca2;border-radius:6px;padding:10px 12px;margin:8px 0;background:#fbfdff;cursor:pointer}.trace-card:hover{background:#f0f7fd}
+.canvas-wrap{position:relative;display:inline-block;width:100%;border:1px solid #d5e2ee;border-radius:8px;overflow:hidden;background:#f7fafc;margin:8px 0 14px}.canvas-wrap img{display:block;width:100%;height:auto}
+.hotspot{position:absolute;border:2px solid rgba(30,90,150,0.85);background:rgba(45,108,162,0.16);border-radius:4px;cursor:pointer;padding:0;transition:background .15s}.hotspot:hover{background:rgba(45,108,162,0.34)}.hotspot span{position:absolute;top:2px;left:4px;font-size:11px;background:rgba(19,45,70,0.82);color:#fff;padding:1px 5px;border-radius:3px}
+#detail{position:sticky;top:12px;max-height:92vh;overflow:auto}h2{font-size:18px;margin-top:22px}h3{font-size:15px;margin-top:16px}details{margin-top:12px}summary{cursor:pointer;color:#145b9c;font-size:13px}
+@media(max-width:900px){main{grid-template-columns:1fr}#detail{position:static;max-height:none}}
+</style>
+<header><h1 id="title"></h1><div id="summary"></div><div id="project-badges" style="margin-top:8px"></div></header>
+<main><section><p class="muted">observed：证据直接支持 · inferred：有依据推断 · unconfirmed：待确认。代码事实不等于运行事实。</p>
+<div class="legend"><span class="tag">physical 物理</span><span class="tag">algorithm 算法</span><span class="tag">code 代码</span><span class="tag">stage 阶段</span><span class="tag">data 数据</span><span class="tag">实线粗=observed_call</span><span class="tag">虚线=静态/推断</span><span class="tag">点线=数据读写</span></div>
+<div id="visual-canvas"></div>
+<label>视图 <select id="filter"><option value="all">全部节点</option><option value="physical">科学背景</option><option value="algorithm">数值算法</option><option value="code">代码结构</option><option value="stage">执行阶段</option><option value="data">数据对象</option></select></label>
+<div id="graph"></div><div id="list"></div>
+<h2>关系</h2><div id="edges"></div>
+<h2>性能剖析与分级探测（Tier 1 / 2 / 3）</h2><div id="perf-dashboard"></div>
+<h2>运行与测量清单</h2><div id="runs"></div>
+<h2>结论与优化实验（Perf ↔ 优化文件）</h2><div id="claims"></div>
+<h2>缺失项</h2><div id="gaps"></div></section>
+<section id="detail"><h2>选择节点、关系或性能记录</h2><p>查看说明、证据、源码片段、分层性能指标及 Perf↔优化文件溯源关系。</p></section></main>
+<script type="application/json" id="payload">{"analysis": {"schema_version": "1.0", "project": {"id": "project-demo", "name": "\u4e00\u7ef4 Poisson / Jacobi \u7ed3\u6784\u6f14\u793a\uff08\u65e0\u6027\u80fd\u6d4b\u91cf\uff09", "source_revision": "example-v1", "source_root_hint": ".", "commands": {"demo": "python src/jacobi.py"}, "environment": {}, "correctness_criteria": ["\u6559\u5b66\u8f93\u5165\u5355\u6b65\u66f4\u65b0\u5e94\u4fdd\u6301\u4e24\u4e2a\u7aef\u70b9\u4e3a\u96f6\uff1b\u8be5\u68c0\u67e5\u4e0d\u4ee3\u8868\u5b8c\u6574\u6c42\u89e3\u6536\u655b\u9a8c\u8bc1\u3002"]}, "evidence": [{"id": "ev-code", "kind": "source", "locator": "src/jacobi.py:4-10", "scope": "jacobi_step \u51fd\u6570\u7684\u9759\u6001\u7ed3\u6784\uff1b\u4e0d\u8bc1\u660e\u6027\u80fd\u6216\u5b8c\u6574\u6c42\u89e3\u6536\u655b", "source_ref": "src-jacobi", "version": "example-v1"}], "sources": [{"id": "src-jacobi", "path": "src/jacobi.py", "start_line": 4, "end_line": 10, "sha256": "10d3016785228748a19db86022d99f68f6e068fb480c7c3bd66549bee6c8a832", "symbol": "jacobi_step"}], "nodes": [{"id": "physical-poisson", "kind": "physical", "label": "\u4e00\u7ef4 Poisson \u65b9\u7a0b -u\u2033 = f", "description": "\u57fa\u4e8e\u51fd\u6570\u8bf4\u660e\u53ca\u5dee\u5206\u8868\u8fbe\u5f0f\u7684\u6a21\u578b\u89e3\u91ca\uff1b\u56fa\u5b9a\u4e24\u7aef\u503c\u3002", "status": "inferred", "evidence_ids": ["ev-code"], "source_refs": ["src-jacobi"]}, {"id": "algorithm-jacobi", "kind": "algorithm", "label": "\u4f7f\u7528\u65e7\u72b6\u6001\u8fdb\u884c\u4e00\u6b21 Jacobi \u66f4\u65b0", "description": "\u66f4\u65b0\u5185\u70b9\uff0c\u4fdd\u7559\u7aef\u70b9\uff1b\u8fd9\u91cc\u4e0d\u5305\u542b\u5916\u5c42\u6536\u655b\u5faa\u73af\u3002", "status": "inferred", "evidence_ids": ["ev-code"], "source_refs": ["src-jacobi"]}, {"id": "code-step", "kind": "code", "label": "jacobi_step \u51fd\u6570", "status": "observed", "evidence_ids": ["ev-code"], "source_refs": ["src-jacobi"]}], "edges": [{"id": "edge-implements", "from": "code-step", "to": "algorithm-jacobi", "relation": "implements", "status": "inferred", "evidence_ids": ["ev-code"]}, {"id": "edge-model", "from": "algorithm-jacobi", "to": "physical-poisson", "relation": "depends_on", "status": "inferred", "evidence_ids": ["ev-code"]}, {"id": "edge-read", "from": "code-step", "to": "data-old", "relation": "reads", "status": "observed", "evidence_ids": ["ev-code"]}], "data_objects": [{"id": "data-old", "label": "old\uff1a\u65e7\u8fed\u4ee3\u72b6\u6001", "meaning": "\u5185\u70b9\u66f4\u65b0\u8bfb\u53d6\u7684\u65e7\u503c\uff1b\u7aef\u70b9\u7531\u590d\u5236\u4fdd\u7559", "dtype": "Python numeric sequence", "shape": ["N \u003e= 3"], "ownership": "\u8c03\u7528\u8005\u4f20\u5165\uff0c\u53ea\u8bfb\u4f7f\u7528", "time_level": "\u8fed\u4ee3 k", "lifetime": "\u672c\u51fd\u6570\u8c03\u7528\u5185\u4f7f\u7528", "status": "observed", "evidence_ids": ["ev-code"], "source_refs": ["src-jacobi"]}], "claims": [{"id": "claim-not-inplace", "text": "\u51fd\u6570\u5148\u590d\u5236 old\uff0c\u518d\u5199\u5165 new\uff1b\u4e0d\u5728\u539f\u6570\u7ec4\u4e0a\u66f4\u65b0\u5185\u70b9\u3002", "status": "observed", "evidence_ids": ["ev-code"]}], "runs": [], "metrics": [], "experiments": [], "gaps": [{"id": "gap-demo-runtime", "stage": "execution", "description": "\u6b64\u5206\u6790\u793a\u4f8b\u672a\u8bb0\u5f55\u771f\u5b9e\u7a0b\u5e8f\u8fd0\u884c\u3001\u5b8c\u6574\u6536\u655b\u8fc7\u7a0b\u6216\u6027\u80fd\u91c7\u6837\u3002", "impact": "\u4e0d\u80fd\u636e\u6b64\u89e3\u91ca\u5b9e\u9645\u8c03\u7528\u8017\u65f6\u6216\u58f0\u79f0\u4f18\u5316\u6536\u76ca\u3002", "next_action": "\u63a5\u5165\u771f\u5b9e\u9879\u76ee\u540e\u91c7\u96c6\u8fd0\u884c\u4e0e\u6d4b\u91cf\u8bc1\u636e\u3002"}]}, "snapshots": {"src-jacobi": {"state": "verified", "encoding": "utf-8-sig", "actual_sha256": "10d3016785228748a19db86022d99f68f6e068fb480c7c3bd66549bee6c8a832", "line_ending_mismatch": false, "snippet_start": 1, "snippet_lines": ["\"\"\"One Jacobi update for -u'' = f with fixed endpoint values (teaching example).\"\"\"", "", "", "def jacobi_step(old, forcing, spacing):", "    if len(old) != len(forcing) or len(old) \u003c 3 or spacing \u003c= 0:", "        raise ValueError(\"Expected equal arrays of length \u003e= 3 and positive spacing\")", "    new = list(old)", "    for i in range(1, len(old) - 1):", "        new[i] = 0.5 * (old[i - 1] + old[i + 1] + spacing**2 * forcing[i])", "    return new", "", "", "if __name__ == \"__main__\":", "    print(jacobi_step([0.0] * 5, [1.0] * 5, 0.25))"]}}, "canvas_asset": null}</script>
+<script>
+const {analysis:a,snapshots,canvas_asset}=JSON.parse(document.getElementById('payload').textContent);
+const $=id=>document.getElementById(id);
+const append=(parent,tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;parent.append(el);return el};
+const entities=[...a.nodes,...a.data_objects], byId=new Map(entities.map(x=>[x.id,x]));
+const runsById=new Map(a.runs.map(x=>[x.id,x]));
+const sources=new Map(a.sources.map(x=>[x.id,x])), evidence=new Map(a.evidence.map(x=>[x.id,x]));
+$('title').textContent=a.project.name;
+$('summary').textContent=`源码版本：${a.project.source_revision||'未确认'} · ${a.nodes.length} 个节点 · ${a.data_objects.length} 个数据对象 · ${a.runs.length} 次运行 · ${a.metrics.length} 项指标 · ${a.gaps.length} 项缺失`;
+const badges=$('project-badges');
+if(a.project.native_baseline){append(badges,'span',`native 基线: ${a.project.native_baseline.workspace_path} (${a.project.native_baseline.immutable?'只读保护':'可变'})`,'tag tag-ok');}
+if(a.project.problem_rules_doc){append(badges,'span',`赛题规则: ${a.project.problem_rules_doc}`,'tag');}
+if(a.project.competition_profile){
+ const cp=a.project.competition_profile;
+ const parts=[cp.series,cp.task_type,cp.power_limit_watts?`可选功耗上限 ${cp.power_limit_watts}W`:null].filter(Boolean);
+ if(parts.length)append(badges,'span',parts.join(' · '),'tag');
+}
+function button(parent,label,action){const b=append(parent,'button',label,'item');b.onclick=action;return b;}
+function truncate(text,limit){return text.length>limit?text.slice(0,limit-1)+'…':text;}
+function inferTier(m){
+ const ext=m.extensions||{};
+ if(ext.perf_tier)return ext.perf_tier;
+ const n=(m.name||'').toLowerCase();
+ if(['compute','data_transfer','communication','io','wall_time'].includes(ext.perf_category)||/(wall_time|compute|transfer|memcpy|comm|io_time)/.test(n))return 'tier1';
+ if(['cache','hw_event','sw_event','bandwidth'].includes(ext.perf_category)||/(cache|l1|llc|tlb|ipc|cycle|instr|branch|fault|switch|migrat|bandwidth)/.test(n))return 'tier2';
+ return 'tier3';
+}
+function inferCategory(m){
+ const ext=m.extensions||{};
+ if(ext.perf_category)return ext.perf_category;
+ const n=(m.name||'').toLowerCase();
+ if(/(transfer|memcpy|h2d|d2h|comm|mpi|io)/.test(n))return 'data_transfer';
+ if(/(compute|kernel|solve|wall_time)/.test(n))return 'compute';
+ if(/(cache|l1|llc|tlb)/.test(n))return 'cache';
+ if(/(fault|switch|migrat|task-clock)/.test(n))return 'sw_event';
+ return 'hw_event';
+}
+function showSource(ref,parent){
+ const source=sources.get(ref);if(!source){append(parent,'p',`缺失源码引用：${ref}`,'warning');return;}
+ const snap=snapshots[ref];const state=snap?.state||'not embedded';
+ append(parent,'h3',`${source.path}:${source.start_line}–${source.end_line}`);
+ append(parent,'p',`快照状态：${state}${snap?.encoding?` · 编码：${snap.encoding}`:''} · SHA-256：${source.sha256||'未记录'}`,'muted');
+ if(state==='stale'){
+  const msg=snap?.line_ending_mismatch?'源码哈希不一致（仅 CRLF/LF 换行符差异），原行号映射已标记过期。请统一换行符或重新核对。':'源码已变化，原行号映射过期。请重新分析后定位。';
+  append(parent,'p',msg,'warning');return;
+ }
+ if(!snap?.snippet_lines?.length){append(parent,'p',snap?.error||'未嵌入源码；请使用 --source-root 重新生成。','warning');return;}
+ if(state==='unverified')append(parent,'p','未记录预期 hash，以下为未验证定位。','warning');
+ const pre=append(parent,'pre');
+ const startLine=snap.snippet_start||1;
+ snap.snippet_lines.forEach((content,idx)=>{
+  const ln=startLine+idx;
+  const line=append(pre,'code',`${String(ln).padStart(5)}  ${content}`,'line');
+  if(ln>=source.start_line&&ln<=source.end_line)line.classList.add('highlight');
+ });
+}
+function show(item){
+ const d=$('detail');d.replaceChildren();append(d,'h2',item.label||item.name||item.text||item.change||item.id);
+ const meta=[];
+ if(item.kind)meta.push(`类型: ${item.kind}`);
+ if(item.status)meta.push(`状态: ${item.status}`);
+ if(item.version_role)meta.push(`版本角色: ${item.version_role}`);
+ if(item.run_track)meta.push(`运行轨道: ${item.run_track==='clean_benchmark'?'纯净基准':'剖析采样'}`);
+ if(item.relation)meta.push(`关系: ${item.relation}`);
+ if(item.quality)meta.push(`质量: ${item.quality}`);
+ if(item.extensions?.perf_tier)meta.push(`探测档次: ${item.extensions.perf_tier}`);
+ if(item.extensions?.perf_category)meta.push(`分类: ${item.extensions.perf_category}`);
+ if(item.correctness)meta.push(`正确性: ${item.correctness}`);
+ if(item.outcome)meta.push(`结论: ${item.outcome}`);
+ if(item.user_decision)meta.push(`用户决策: ${item.user_decision}`);
+ if(item.run_id)meta.push(`运行: ${item.run_id}`);
+ if(meta.length){const bar=append(d,'div');meta.forEach(m=>append(bar,'span',m,'tag'));}
+ if(item.description||item.meaning||item.notes)append(d,'p',item.description||item.meaning||item.notes);
+ if(item.value!==undefined)append(d,'p',`数值：${item.value} ${item.unit||''}（方法：${item.method||'-'}，范围：${item.scope||'-'}）`);
+ if(item.perf_artifacts?.length){append(d,'h3','关联 Perf 剖析产物');item.perf_artifacts.forEach(p=>append(d,'p',p,'muted'));}
+ if(item.perf_profile_refs?.length){append(d,'h3','触发/验证 Perf 文件');item.perf_profile_refs.forEach(p=>append(d,'p',p,'muted'));}
+ if(item.optimization_files?.length){append(d,'h3','关联优化文件 / 补丁');item.optimization_files.forEach(p=>append(d,'p',p,'muted'));}
+ if(item.evidence_ids?.length){append(d,'h3','证据');for(const id of item.evidence_ids){const ev=evidence.get(id);append(d,'pre',ev?`${ev.id} [${ev.kind}] ${ev.locator}\n范围：${ev.scope}${ev.run_id?`\n运行：${ev.run_id}`:''}`:`缺失证据 ${id}`);}}
+ const refs=item.source_refs||[];for(const ref of refs)showSource(ref,d);
+ for(const id of item.evidence_ids||[]){const ev=evidence.get(id);if(ev?.source_ref&&!refs.includes(ev.source_ref))showSource(ev.source_ref,d);}
+ if(item.from){append(d,'h3','关联对象');for(const id of [item.from,item.to]){const node=byId.get(id);if(node)button(d,node.label,()=>show(node));}}
+ const raw=append(d,'details');append(raw,'summary','查看完整原始 JSON');append(raw,'pre',JSON.stringify(item,null,2));
+}
+function svgEl(tag,attrs){const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);return el;}
+function edgeStyle(edge){
+ if(edge.relation==='observed_call')return {stroke:'#1e5a96',width:'2.2',dash:''};
+ if(['reads','writes','updates','communicates'].includes(edge.relation))return {stroke:'#2f8c8a',width:'1.5',dash:'2 3'};
+ return {stroke:'#69839a',width:'1.4',dash:edge.status==='observed'?'':'5 4'};
+}
+function draw(items){
+ const host=$('graph');host.replaceChildren();if(!items.length){append(host,'p','当前视图没有节点。','muted');return;}
+ if(items.length>60){append(host,'p','节点较多（>60），请使用下方可点击列表或按视图筛选。','muted');return;}
+ const height=items.length*58+24,svg=svgEl('svg',{viewBox:`0 0 640 ${height}`,role:'img','aria-label':'节点与关系图，节点亦可通过下方按钮选择'});host.append(svg);
+ const positions=new Map(items.map((x,i)=>[x.id,{x:24,y:18+i*58}]));
+ const defs=svgEl('defs',{}),marker=svgEl('marker',{id:'arrow',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:5,markerHeight:5,orient:'auto-start-reverse'});
+ marker.append(svgEl('path',{d:'M 0 0 L 10 5 L 0 10 z',fill:'#506b85'}));defs.append(marker);svg.append(defs);
+ let edgeIndex=0;
+ for(const edge of a.edges){
+  const p=positions.get(edge.from),q=positions.get(edge.to);if(!p||!q)continue;
+  const style=edgeStyle(edge);
+  const ctrlX=480+(edgeIndex%6)*24;edgeIndex++;
+  const path=svgEl('path',{d:`M 444 ${p.y+18} C ${ctrlX} ${p.y+18} ${ctrlX} ${q.y+18} 444 ${q.y+18}`,fill:'none',stroke:style.stroke,'stroke-width':style.width,'stroke-dasharray':style.dash,'marker-end':'url(#arrow)'});
+  const title=svgEl('title',{});title.textContent=`${edge.relation} · ${edge.status}`;path.append(title);path.style.cursor='pointer';path.onclick=()=>show(edge);svg.append(path);
+ }
+ for(const item of items){
+  const p=positions.get(item.id),kind=item.kind||'data',g=svgEl('g',{});
+  g.append(svgEl('rect',{x:p.x,y:p.y,width:420,height:36,rx:kind==='data'?14:5,class:`node-${kind}`}));
+  const t=svgEl('text',{x:p.x+10,y:p.y+23});t.textContent=`${kind} · ${truncate(item.label,26)} · ${item.status}`;
+  g.append(t);g.onclick=()=>show(item);svg.append(g);
+ }
+}
+function renderPerfDashboard(){
+ const host=$('perf-dashboard');host.replaceChildren();
+ const byTier={tier1:[],tier2:[],tier3:[]};
+ a.metrics.forEach(m=>{const t=inferTier(m);(byTier[t]||byTier.tier3).push(m);});
+ const grid=append(host,'div',undefined,'tier-grid');
+ [['tier1','一档：计算与搬运时间'],['tier2','二档：软硬件与缓存命中'],['tier3','三档：全量探测']].forEach(([key,title])=>{
+  const c=append(grid,'div',undefined,'card');append(c,'h4',title);
+  append(c,'div',byTier[key].length?`${byTier[key].length} 项指标`:'未采集','big');
+  append(c,'span',byTier[key].length?'已入库':'待采集',byTier[key].length?'tag tag-ok':'tag tag-warn');
+ });
+ if(!a.metrics.length){append(host,'p','当前尚无实测或估算的性能探测数据。请按分级指南采集并使用 ingest_perf.py 导入。','muted');return;}
+
+ if(byTier.tier1.length){
+  const blk=append(host,'div',undefined,'perf-block');
+  append(blk,'h3','一档视图：计算 vs 数据搬运 / 通信耗时');
+  const maxVal=Math.max(...byTier.tier1.map(m=>Math.abs(m.value)||0),1e-9);
+  byTier.tier1.forEach(m=>{
+   const cat=inferCategory(m);const run=runsById.get(m.run_id);const role=run?.version_role?` [${run.version_role}]`:'';
+   const row=append(blk,'div',undefined,'bar-row');row.style.cursor='pointer';row.onclick=()=>show(m);
+   const lbl=append(row,'div',undefined,'bar-label');
+   append(lbl,'span',`${m.run_id||'static'}${role} · ${m.name} (${cat})`);
+   append(lbl,'span',`${m.value} ${m.unit} [${m.quality}]`);
+   const track=append(row,'div',undefined,'bar-track');
+   const fill=append(track,'div',undefined,`bar-fill ${cat==='compute'?'fill-compute':'fill-transfer'}`);
+   fill.style.width=`${Math.max(3,Math.min(100,(Math.abs(m.value)/maxVal)*100))}%`;
+  });
+ }
+
+ if(byTier.tier2.length){
+  const blk=append(host,'div',undefined,'perf-block');
+  append(blk,'h3','二档视图：缓存命中率与软/硬件事件');
+  const pctMetrics=byTier.tier2.filter(m=>m.unit==='%'&&m.value>=0&&m.value<=100);
+  const otherT2=byTier.tier2.filter(m=>!(m.unit==='%'&&m.value>=0&&m.value<=100));
+  pctMetrics.forEach(m=>{
+   const row=append(blk,'div',undefined,'bar-row');row.style.cursor='pointer';row.onclick=()=>show(m);
+   const lbl=append(row,'div',undefined,'bar-label');
+   append(lbl,'span',`${m.run_id||'static'} · ${m.name}`);
+   append(lbl,'span',`${m.value}% [${m.quality}]`);
+   const track=append(row,'div',undefined,'bar-track');
+   const fill=append(track,'div',undefined,`bar-fill ${inferCategory(m)==='cache'?'fill-cache':'fill-hw'}`);
+   fill.style.width=`${Math.max(2,Math.min(100,m.value))}%`;
+  });
+  if(otherT2.length){
+   const cards=append(blk,'div',undefined,'tier-grid');
+   otherT2.forEach(m=>{
+    const c=append(cards,'div',undefined,'card');c.style.cursor='pointer';c.onclick=()=>show(m);
+    append(c,'h4',`${m.name} (${inferCategory(m)})`);
+    append(c,'div',`${m.value} ${m.unit}`,'big');
+    append(c,'span',`${m.run_id||'static'} · ${m.quality}`,'muted');
+   });
+  }
+ }
+
+ if(byTier.tier3.length){
+  const blk=append(host,'div',undefined,'perf-block');
+  append(blk,'h3','三档视图：全量探测与细粒度指标');
+  byTier.tier3.forEach(m=>button(blk,`${m.run_id||'static'} · ${m.name}: ${m.value} ${m.unit} [${m.quality}]`,()=>show(m)));
+ }
+}
+function renderVisualCanvas(){
+ const host=$('visual-canvas');host.replaceChildren();
+ const vc=a.visual_canvas;if(!vc)return;
+ append(host,'h2','物理/流程主体图热区画布');
+ if(vc.caption)append(host,'p',vc.caption,'muted');
+ if(!canvas_asset||canvas_asset.state!=='embedded'){
+  append(host,'p',canvas_asset?.error||`主体图 ${vc.image_path} 未嵌入（请传入 --asset-root 或 --source-root）。`,'warning');return;
+ }
+ const wrap=append(host,'div',undefined,'canvas-wrap');
+ const img=append(wrap,'img');img.src=canvas_asset.data_uri;img.alt=vc.caption||vc.image_path;
+ for(const hs of vc.hotspots||[]){
+  const btn=append(wrap,'button',undefined,'hotspot');
+  btn.style.left=`${hs.x*100}%`;btn.style.top=`${hs.y*100}%`;
+  btn.style.width=`${hs.w*100}%`;btn.style.height=`${hs.h*100}%`;
+  btn.title=hs.label;append(btn,'span',hs.label);
+  btn.onclick=()=>{const target=byId.get(hs.target_id);if(target)show(target);};
+ }
+}
+function refresh(){const filter=$('filter').value;const items=entities.filter(x=>filter==='all'||(x.kind||'data')===filter);$('list').replaceChildren();draw(items);for(const item of items)button($('list'),`${item.label} [${item.kind||'data'} / ${item.status}]`,()=>show(item));
+ $('edges').replaceChildren();const ids=new Set(items.map(x=>x.id));for(const edge of a.edges.filter(x=>filter==='all'||ids.has(x.from)||ids.has(x.to)))button($('edges'),`${byId.get(edge.from)?.label||edge.from} → ${byId.get(edge.to)?.label||edge.to} · ${edge.relation} [${edge.status}]`,()=>show(edge));}
+$('filter').onchange=refresh;renderVisualCanvas();refresh();renderPerfDashboard();
+for(const run of a.runs){
+ const pc=run.parallel_config;
+ const pTxt=pc?` · ${pc.nodes||1}N/${pc.mpi_ranks||1}R/${pc.omp_threads||1}T${pc.gpus?`/${pc.gpus}GPU`:''}`:'';
+ const trk=run.run_track?` · ${run.run_track==='clean_benchmark'?'纯净基准':'剖析采样'}`:'';
+ const pw=run.power_measurement;
+ const limit=a.project.competition_profile?.power_limit_watts;
+ const pwTxt=pw?.peak_w!==undefined?` · peak=${pw.peak_w}W${limit?(pw.peak_w>limit?' [超功耗!]':' [合规]'):''}`:'';
+ button($('runs'),`${run.id}${run.version_role?` [${run.version_role}]`:''}${trk} · ${run.status} · correctness=${run.correctness}${pTxt}${pwTxt}${run.perf_artifacts?.length?` · perf:${run.perf_artifacts.length}`:''}`,()=>show(run));
+}
+for(const metric of a.metrics)button($('runs'),`[${inferTier(metric)}] ${metric.name}: ${metric.value} ${metric.unit} (${metric.run_id||'static'} / ${metric.quality})`,()=>show(metric));
+for(const claim of a.claims)button($('claims'),`${claim.text} [${claim.status}]`,()=>show(claim));
+function wallTimeOf(runIds){
+ const vals=a.metrics.filter(m=>m.name==='wall_time'&&m.quality==='measured'&&runIds.includes(m.run_id)).map(m=>m.value).filter(v=>v>0);
+ return vals.length?vals.reduce((s,v)=>s+v,0)/vals.length:null;
+}
+for(const exp of a.experiments){
+ const card=append($('claims'),'div',undefined,'trace-card');card.onclick=()=>show(exp);
+ const bt=wallTimeOf(exp.baseline_run_ids||[]), ct=wallTimeOf(exp.candidate_run_ids||[]);
+ const speedup=(bt&&ct)?` · 加速比 ${(bt/ct).toFixed(2)}x`:'';
+ const dec=exp.user_decision?` · ${exp.user_decision==='accepted'?'已接受':exp.user_decision==='rejected'?'已拒绝':'待确认'}`:'';
+ append(card,'strong',`${exp.id} · ${exp.change} [${exp.outcome} / correctness=${exp.correctness}${speedup}${dec}]`);
+ append(card,'div',`基线: ${exp.baseline_run_ids.join(', ')||'-'} → 候选: ${exp.candidate_run_ids.join(', ')||'-'}`,'muted');
+ if(exp.perf_profile_refs?.length)append(card,'div',`Perf 依据: ${exp.perf_profile_refs.join(' ; ')}`,'muted');
+ if(exp.optimization_files?.length)append(card,'div',`优化文件: ${exp.optimization_files.join(' ; ')}`,'muted');
+}
+for(const gap of a.gaps)button($('gaps'),`${gap.stage}: ${gap.description}`,()=>show(gap));
+if(!a.runs.length&&!a.metrics.length)append($('runs'),'p','尚无运行与测量记录。','muted');
+</script></html>

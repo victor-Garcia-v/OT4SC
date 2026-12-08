@@ -1,0 +1,4 @@
+interface:
+  display_name: "物理映射、AST 扫描与执行流程"
+  short_description: "将物理阶段映射到源码，结合 AST、编译库与动态插桩梳理真实执行链。"
+  default_prompt: "使用 $code-analysis 对目标源码执行物理阶段映射、静态 AST/编译库分析与实际执行流程追踪。"

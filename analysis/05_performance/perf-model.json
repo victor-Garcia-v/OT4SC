@@ -1,0 +1,23 @@
+{
+  "analyzed_at": "2026-12-08T13:18:38Z",
+  "hotspots": {
+    "total_s": null,
+    "hotspots": []
+  },
+  "roofline": {
+    "theoretical_peak_gflops": null,
+    "theoretical_bandwidth_gbs": null,
+    "measured_peak_gflops": null,
+    "measured_bandwidth_gbs": null,
+    "app_gflops": null,
+    "app_arithmetic_intensity": null,
+    "ridge_point_measured": null,
+    "bound_classification": null,
+    "precision": null,
+    "memory_level": null,
+    "status": "insufficient_data",
+    "notes": "缺少硬件实测峰值算力或实测内存带宽；缺少程序实测浮点性能或实测数据流量（算术强度），不生成 Roofline 实测性能点"
+  },
+  "bottleneck_count": 0,
+  "ideas_pushed": 0
+}

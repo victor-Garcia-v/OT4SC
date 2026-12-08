@@ -1,0 +1,145 @@
+{
+  "config_version": "1.0",
+  "project_name": "OpenFOAM DrivAer 21M 外部绕流求解器",
+  "updated_at": "2026-12-08T13:18:37Z",
+  "paths": {
+    "project_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt",
+    "source_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\example\\openfoam\\simpleFoam-submission",
+    "toolkit_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\SciSim-Opt",
+    "analysis_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis",
+    "versions_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\versions",
+    "version_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\versions",
+    "optimization_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\versions\\optimized",
+    "performance_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\05_performance",
+    "build_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\build",
+    "references_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\references",
+    "runs_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\runs",
+    "run_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\runs",
+    "experiments_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\experiments",
+    "experiment_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\experiments",
+    "reports_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\reports",
+    "report_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\reports",
+    "background_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\01_background",
+    "physical_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\02_physical_process",
+    "code_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\03_code_analysis",
+    "dataflow_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\04_data_parallelism",
+    "ideas_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\06_optimization",
+    "idea_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\06_optimization",
+    "hardware_research_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\07_hardware\\research",
+    "hardware_probing_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\07_hardware\\probing",
+    "version_reports_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\analysis\\08_versions",
+    "version_dirs": {
+      "native": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\versions\\native",
+      "annotated": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\versions\\annotated",
+      "experimental": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\versions\\experimental",
+      "optimized": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\versions\\optimized"
+    }
+  },
+  "safety": {
+    "protect_source_root": true,
+    "native_immutable": true,
+    "objects_store_readonly": true,
+    "allow_unmanaged_opt_dirs": false
+  },
+  "research_channels": [
+    {
+      "id": "ch-arxiv",
+      "name": "arXiv",
+      "url": "https://arxiv.org",
+      "search_url_template": "https://arxiv.org/search/?query={query}&searchtype=all",
+      "category": "paper",
+      "enabled": true,
+      "added_by": "default",
+      "resolution": "known_directory",
+      "notes": "学术论文与预印本检索渠道"
+    },
+    {
+      "id": "ch-github",
+      "name": "GitHub",
+      "url": "https://github.com",
+      "search_url_template": "https://github.com/search?q={query}",
+      "category": "code",
+      "enabled": true,
+      "added_by": "default",
+      "resolution": "known_directory",
+      "notes": "开源科学计算仓库与优化实现参考"
+    },
+    {
+      "id": "ch-wikipedia",
+      "name": "Wikipedia",
+      "url": "https://en.wikipedia.org",
+      "search_url_template": "https://en.wikipedia.org/w/index.php?search={query}",
+      "category": "background",
+      "enabled": true,
+      "added_by": "default",
+      "resolution": "known_directory",
+      "notes": "物理概念、数学模型与方程背景参考"
+    },
+    {
+      "id": "ch-nvidia-docs",
+      "name": "NVIDIA Docs",
+      "url": "https://docs.nvidia.com",
+      "search_url_template": "https://docs.nvidia.com/search/index.html?q={query}",
+      "category": "hardware",
+      "enabled": true,
+      "added_by": "default",
+      "resolution": "known_directory",
+      "notes": "NVIDIA GPU/CUDA/Nsight 官方硬件与编程手册"
+    },
+    {
+      "id": "ch-intel-dev",
+      "name": "Intel Developer",
+      "url": "https://www.intel.com/content/www/us/en/developer",
+      "search_url_template": "https://www.intel.com/content/www/us/en/search.html?ws=text#q={query}",
+      "category": "hardware",
+      "enabled": true,
+      "added_by": "default",
+      "resolution": "known_directory",
+      "notes": "Intel CPU/AVX-512/AMX/oneAPI 官方架构与优化手册"
+    },
+    {
+      "id": "ch-amd-rocm",
+      "name": "AMD ROCm Docs",
+      "url": "https://rocm.docs.amd.com",
+      "search_url_template": "https://rocm.docs.amd.com/en/latest/search.html?q={query}",
+      "category": "hardware",
+      "enabled": true,
+      "added_by": "default",
+      "resolution": "known_directory",
+      "notes": "AMD Instinct GPU/ROCm 官方文档"
+    },
+    {
+      "id": "ch-doc.openfoam.com-site",
+      "name": "OpenFOAM Docs",
+      "url": "https://doc.openfoam.com",
+      "search_url_template": "https://doc.openfoam.com/?s={query}",
+      "category": "code",
+      "enabled": true,
+      "added_by": "user",
+      "resolution": "direct_url",
+      "notes": "用户设置的网址渠道（https://doc.openfoam.com）"
+    },
+    {
+      "id": "ch-ieee-xplore",
+      "name": "IEEE Xplore",
+      "url": "https://ieeexplore.ieee.org",
+      "search_url_template": "https://ieeexplore.ieee.org/search/searchresult.jsp?queryText={query}",
+      "category": "paper",
+      "enabled": true,
+      "added_by": "user",
+      "resolution": "known_directory",
+      "notes": "用户按网站名称匹配目录：IEEE Xplore (https://ieeexplore.ieee.org)"
+    },
+    {
+      "id": "ch-openfoam",
+      "name": "OpenFOAM",
+      "url": "https://www.openfoam.com",
+      "search_url_template": "https://www.openfoam.com/documentation/guides/latest/doc/index.html",
+      "category": "code",
+      "enabled": true,
+      "added_by": "user",
+      "resolution": "known_directory",
+      "notes": "用户按网站名称匹配目录：OpenFOAM (https://www.openfoam.com)"
+    }
+  ]
+}

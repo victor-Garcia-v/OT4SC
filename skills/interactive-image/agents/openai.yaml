@@ -1,0 +1,4 @@
+interface:
+  display_name: "多边形热区交互图像与工作台联动"
+  short_description: "为物理与流程主体图添加多边形/矩形归一化热区、编号圆点与无障碍跳转。"
+  default_prompt: "使用 $interactive-image 为总览图添加多边形热区与编号圆点，并接入统一工作台 visual_canvas。"

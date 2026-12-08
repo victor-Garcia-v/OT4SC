@@ -1,0 +1,1681 @@
+{
+  "schema_version": "2.0",
+  "project": {
+    "id": "project-OpenFOAM-DrivAer-21M",
+    "name": "OpenFOAM DrivAer 21M 外部绕流求解器",
+    "source_revision": "95f0c8fd74bc477eb9910338ad26d96adb0b763f",
+    "source_root_hint": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\example\\openfoam\\simpleFoam-submission",
+    "config_path": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\project.config.json",
+    "commands": {},
+    "environment": {},
+    "correctness_criteria": [],
+    "problem_rules_doc": "PROBLEM_RULES.md",
+    "native_baseline": {
+      "source_revision": "95f0c8fd74bc477eb9910338ad26d96adb0b763f",
+      "workspace_path": "versions/native",
+      "immutable": true,
+      "manifest_path": "versions/native/MANIFEST.json"
+    }
+  },
+  "evidence": [
+    {
+      "id": "ev-drivaer-bg-report",
+      "kind": "document",
+      "source_origin": "official_doc",
+      "locator": "01_background/report.md",
+      "scope": "DrivAer 三厢车外部绕流背景与风洞文献综述（TUM / Varney et al. / OpenFOAM）",
+      "artifact_path": "01_background/report.md"
+    },
+    {
+      "id": "ev-drivaer-ref-readme",
+      "kind": "document",
+      "source_origin": "official_doc",
+      "locator": "example/openfoam/reference/README.md",
+      "scope": "KunPengHPCGame S3 2026-11-12 OpenFOAM v2606 576 进程归档对照运行摘录与五份源码 SHA-256"
+    },
+    {
+      "id": "ev-hw-drivaer-archive",
+      "kind": "document",
+      "source_origin": "official_doc",
+      "locator": "example/openfoam/reference/README.md",
+      "scope": "归档对照记录确认目标环境运行 576 进程 MPI 并通过 bind_hbm.sh 绑定 HBM 内存"
+    },
+    {
+      "id": "ev-src-lduMatrixATmul-Foam::lduMatrix::Amul",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C:37-152",
+      "scope": "静态扫描函数/子程序 Foam::lduMatrix::Amul（循环数=5）",
+      "source_ref": "src-lduMatrixATmul-Foam::lduMatrix::Amul"
+    },
+    {
+      "id": "ev-src-lduMatrixATmul-Foam::lduMatrix::Tmul",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C:155-216",
+      "scope": "静态扫描函数/子程序 Foam::lduMatrix::Tmul（循环数=2）",
+      "source_ref": "src-lduMatrixATmul-Foam::lduMatrix::Tmul"
+    },
+    {
+      "id": "ev-src-lduMatrixATmul-Foam::lduMatrix::sumA",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C:219-265",
+      "scope": "静态扫描函数/子程序 Foam::lduMatrix::sumA（循环数=2）",
+      "source_ref": "src-lduMatrixATmul-Foam::lduMatrix::sumA"
+    },
+    {
+      "id": "ev-src-lduMatrixATmul-Foam::lduMatrix::residual",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C:343-355",
+      "scope": "静态扫描函数/子程序 Foam::lduMatrix::residual（循环数=0）",
+      "source_ref": "src-lduMatrixATmul-Foam::lduMatrix::residual"
+    },
+    {
+      "id": "ev-src-lduMatrixATmul-Foam::lduMatrix::H1",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C:358-382",
+      "scope": "静态扫描函数/子程序 Foam::lduMatrix::H1（循环数=1）",
+      "source_ref": "src-lduMatrixATmul-Foam::lduMatrix::H1"
+    },
+    {
+      "id": "ev-src-overSimpleFoam-main",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "overSimpleFoam/overSimpleFoam.C:83-129",
+      "scope": "静态扫描函数/子程序 main（循环数=1）",
+      "source_ref": "src-overSimpleFoam-main"
+    },
+    {
+      "id": "ev-src-porousSimpleFoam-main",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "porousSimpleFoam/porousSimpleFoam.C:48-97",
+      "scope": "静态扫描函数/子程序 main（循环数=1）",
+      "source_ref": "src-porousSimpleFoam-main"
+    },
+    {
+      "id": "ev-src-simpleFoam-main",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "simpleFoam.C:75-127",
+      "scope": "静态扫描函数/子程序 main（循环数=1）",
+      "source_ref": "src-simpleFoam-main"
+    },
+    {
+      "id": "ev-src-SRFSimpleFoam-main",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "SRFSimpleFoam/SRFSimpleFoam.C:47-94",
+      "scope": "静态扫描函数/子程序 main（循环数=1）",
+      "source_ref": "src-SRFSimpleFoam-main"
+    },
+    {
+      "id": "ev-of-phys-report",
+      "kind": "document",
+      "source_origin": "source_analysis",
+      "locator": "02_physical_process/report.md",
+      "scope": "DrivAer 四大物理绕流区域与有限体积守恒方程分析",
+      "artifact_path": "02_physical_process/report.md"
+    },
+    {
+      "id": "ev-of-code-map",
+      "kind": "document",
+      "source_origin": "source_analysis",
+      "locator": "03_code_analysis/physical_mapping.md",
+      "scope": "DrivAer 物理阶段与 OpenFOAM simpleFoam/UEqn/pEqn/lduMatrix 映射",
+      "artifact_path": "03_code_analysis/physical_mapping.md"
+    },
+    {
+      "id": "ev-src-of-simplefoam-loop",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "simpleFoam.C:98-126",
+      "scope": "OpenFOAM DrivAer 核心源码段落 main::simple.loop",
+      "source_ref": "src-of-simplefoam-loop"
+    },
+    {
+      "id": "ev-src-of-ueqn",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "UEqn.H:1-24",
+      "scope": "OpenFOAM DrivAer 核心源码段落 UEqn.H",
+      "source_ref": "src-of-ueqn"
+    },
+    {
+      "id": "ev-src-of-peqn",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "pEqn.H:1-50",
+      "scope": "OpenFOAM DrivAer 核心源码段落 pEqn.H",
+      "source_ref": "src-of-peqn"
+    },
+    {
+      "id": "ev-src-of-createfields",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "createFields.H:1-46",
+      "scope": "OpenFOAM DrivAer 核心源码段落 createFields.H",
+      "source_ref": "src-of-createfields"
+    },
+    {
+      "id": "ev-src-of-ldu-amul",
+      "kind": "source",
+      "source_origin": "source_analysis",
+      "locator": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C:37-152",
+      "scope": "OpenFOAM DrivAer 核心源码段落 Foam::lduMatrix::Amul",
+      "source_ref": "src-of-ldu-amul"
+    }
+  ],
+  "sources": [
+    {
+      "id": "src-lduMatrixATmul-Foam::lduMatrix::Amul",
+      "path": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C",
+      "start_line": 37,
+      "end_line": 152,
+      "sha256": "e2f1fb9de03bfbd7454ae5d98f1bdf91a105465d98aabfb10809ef13efbbfcae",
+      "symbol": "Foam::lduMatrix::Amul"
+    },
+    {
+      "id": "src-lduMatrixATmul-Foam::lduMatrix::Tmul",
+      "path": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C",
+      "start_line": 155,
+      "end_line": 216,
+      "sha256": "e2f1fb9de03bfbd7454ae5d98f1bdf91a105465d98aabfb10809ef13efbbfcae",
+      "symbol": "Foam::lduMatrix::Tmul"
+    },
+    {
+      "id": "src-lduMatrixATmul-Foam::lduMatrix::sumA",
+      "path": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C",
+      "start_line": 219,
+      "end_line": 265,
+      "sha256": "e2f1fb9de03bfbd7454ae5d98f1bdf91a105465d98aabfb10809ef13efbbfcae",
+      "symbol": "Foam::lduMatrix::sumA"
+    },
+    {
+      "id": "src-lduMatrixATmul-Foam::lduMatrix::residual",
+      "path": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C",
+      "start_line": 343,
+      "end_line": 355,
+      "sha256": "e2f1fb9de03bfbd7454ae5d98f1bdf91a105465d98aabfb10809ef13efbbfcae",
+      "symbol": "Foam::lduMatrix::residual"
+    },
+    {
+      "id": "src-lduMatrixATmul-Foam::lduMatrix::H1",
+      "path": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C",
+      "start_line": 358,
+      "end_line": 382,
+      "sha256": "e2f1fb9de03bfbd7454ae5d98f1bdf91a105465d98aabfb10809ef13efbbfcae",
+      "symbol": "Foam::lduMatrix::H1"
+    },
+    {
+      "id": "src-overSimpleFoam-main",
+      "path": "overSimpleFoam/overSimpleFoam.C",
+      "start_line": 83,
+      "end_line": 129,
+      "sha256": "6da31b32312e80550f674a02aa78f8750ec87d4fb66e10fcec03010ccee04859",
+      "symbol": "main"
+    },
+    {
+      "id": "src-porousSimpleFoam-main",
+      "path": "porousSimpleFoam/porousSimpleFoam.C",
+      "start_line": 48,
+      "end_line": 97,
+      "sha256": "3926d75cf637502265c8da8cb3604d9d23f6a4a963699aa9f15b12a439afb029",
+      "symbol": "main"
+    },
+    {
+      "id": "src-simpleFoam-main",
+      "path": "simpleFoam.C",
+      "start_line": 75,
+      "end_line": 127,
+      "sha256": "8f04f0625e80ee1ba59d0bbabdddeaccd29a2fd278ec426c5cf31945d01f1398",
+      "symbol": "main"
+    },
+    {
+      "id": "src-SRFSimpleFoam-main",
+      "path": "SRFSimpleFoam/SRFSimpleFoam.C",
+      "start_line": 47,
+      "end_line": 94,
+      "sha256": "21bcbb13df4c19ed3748f23504a88c3b6d20ba20a0a26169f559a2eb4621df3b",
+      "symbol": "main"
+    },
+    {
+      "id": "src-of-simplefoam-loop",
+      "path": "simpleFoam.C",
+      "start_line": 98,
+      "end_line": 126,
+      "sha256": "8f04f0625e80ee1ba59d0bbabdddeaccd29a2fd278ec426c5cf31945d01f1398",
+      "symbol": "main::simple.loop"
+    },
+    {
+      "id": "src-of-ueqn",
+      "path": "UEqn.H",
+      "start_line": 1,
+      "end_line": 24,
+      "sha256": "65c598a3b1761b8057dc7e55cd5da2ab3f45e8b43465eb0ef396e40fb3f75b9f",
+      "symbol": "UEqn.H"
+    },
+    {
+      "id": "src-of-peqn",
+      "path": "pEqn.H",
+      "start_line": 1,
+      "end_line": 50,
+      "sha256": "5c4d209051724fa640b6d8f760425499722d20a395e9afdd29eb2089e9fc45b0",
+      "symbol": "pEqn.H"
+    },
+    {
+      "id": "src-of-createfields",
+      "path": "createFields.H",
+      "start_line": 1,
+      "end_line": 46,
+      "sha256": "3d85381eaa0030a4daa9d44e1f3f76233b8453bcd8c9fb8e0c56ad0718c96d48",
+      "symbol": "createFields.H"
+    },
+    {
+      "id": "src-of-ldu-amul",
+      "path": "matrices/lduMatrix/lduMatrix/lduMatrixATmul.C",
+      "start_line": 37,
+      "end_line": 152,
+      "sha256": "e2f1fb9de03bfbd7454ae5d98f1bdf91a105465d98aabfb10809ef13efbbfcae",
+      "symbol": "Foam::lduMatrix::Amul"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "code-lduMatrixATmul-Foam::lduMatrix::Amul",
+      "kind": "code",
+      "label": "Foam::lduMatrix::Amul() [lduMatrixATmul.C]",
+      "description": "位于 matrices/lduMatrix/lduMatrix/lduMatrixATmul.C:37-152，包含 5 个循环。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-lduMatrixATmul-Foam::lduMatrix::Amul"
+      ],
+      "source_refs": [
+        "src-lduMatrixATmul-Foam::lduMatrix::Amul"
+      ],
+      "extensions": {
+        "symbol": "Foam::lduMatrix::Amul",
+        "loops": 5,
+        "parallel_regions": [],
+        "is_entry": false
+      }
+    },
+    {
+      "id": "code-lduMatrixATmul-Foam::lduMatrix::Tmul",
+      "kind": "code",
+      "label": "Foam::lduMatrix::Tmul() [lduMatrixATmul.C]",
+      "description": "位于 matrices/lduMatrix/lduMatrix/lduMatrixATmul.C:155-216，包含 2 个循环。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-lduMatrixATmul-Foam::lduMatrix::Tmul"
+      ],
+      "source_refs": [
+        "src-lduMatrixATmul-Foam::lduMatrix::Tmul"
+      ],
+      "extensions": {
+        "symbol": "Foam::lduMatrix::Tmul",
+        "loops": 2,
+        "parallel_regions": [],
+        "is_entry": false
+      }
+    },
+    {
+      "id": "code-lduMatrixATmul-Foam::lduMatrix::sumA",
+      "kind": "code",
+      "label": "Foam::lduMatrix::sumA() [lduMatrixATmul.C]",
+      "description": "位于 matrices/lduMatrix/lduMatrix/lduMatrixATmul.C:219-265，包含 2 个循环。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-lduMatrixATmul-Foam::lduMatrix::sumA"
+      ],
+      "source_refs": [
+        "src-lduMatrixATmul-Foam::lduMatrix::sumA"
+      ],
+      "extensions": {
+        "symbol": "Foam::lduMatrix::sumA",
+        "loops": 2,
+        "parallel_regions": [],
+        "is_entry": false
+      }
+    },
+    {
+      "id": "code-lduMatrixATmul-Foam::lduMatrix::residual",
+      "kind": "code",
+      "label": "Foam::lduMatrix::residual() [lduMatrixATmul.C]",
+      "description": "位于 matrices/lduMatrix/lduMatrix/lduMatrixATmul.C:343-355，包含 0 个循环。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-lduMatrixATmul-Foam::lduMatrix::residual"
+      ],
+      "source_refs": [
+        "src-lduMatrixATmul-Foam::lduMatrix::residual"
+      ],
+      "extensions": {
+        "symbol": "Foam::lduMatrix::residual",
+        "loops": 0,
+        "parallel_regions": [],
+        "is_entry": false
+      }
+    },
+    {
+      "id": "code-lduMatrixATmul-Foam::lduMatrix::H1",
+      "kind": "code",
+      "label": "Foam::lduMatrix::H1() [lduMatrixATmul.C]",
+      "description": "位于 matrices/lduMatrix/lduMatrix/lduMatrixATmul.C:358-382，包含 1 个循环。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-lduMatrixATmul-Foam::lduMatrix::H1"
+      ],
+      "source_refs": [
+        "src-lduMatrixATmul-Foam::lduMatrix::H1"
+      ],
+      "extensions": {
+        "symbol": "Foam::lduMatrix::H1",
+        "loops": 1,
+        "parallel_regions": [],
+        "is_entry": false
+      }
+    },
+    {
+      "id": "code-overSimpleFoam-main",
+      "kind": "code",
+      "label": "main() [overSimpleFoam.C]",
+      "description": "位于 overSimpleFoam/overSimpleFoam.C:83-129，包含 1 个循环。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-overSimpleFoam-main"
+      ],
+      "source_refs": [
+        "src-overSimpleFoam-main"
+      ],
+      "extensions": {
+        "symbol": "main",
+        "loops": 1,
+        "parallel_regions": [],
+        "is_entry": true
+      }
+    },
+    {
+      "id": "code-porousSimpleFoam-main",
+      "kind": "code",
+      "label": "main() [porousSimpleFoam.C]",
+      "description": "位于 porousSimpleFoam/porousSimpleFoam.C:48-97，包含 1 个循环。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-porousSimpleFoam-main"
+      ],
+      "source_refs": [
+        "src-porousSimpleFoam-main"
+      ],
+      "extensions": {
+        "symbol": "main",
+        "loops": 1,
+        "parallel_regions": [],
+        "is_entry": true
+      }
+    },
+    {
+      "id": "code-simpleFoam-main",
+      "kind": "code",
+      "label": "main() [simpleFoam.C]",
+      "description": "位于 simpleFoam.C:75-127，包含 1 个循环。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-simpleFoam-main"
+      ],
+      "source_refs": [
+        "src-simpleFoam-main"
+      ],
+      "extensions": {
+        "symbol": "main",
+        "loops": 1,
+        "parallel_regions": [],
+        "is_entry": true
+      }
+    },
+    {
+      "id": "code-SRFSimpleFoam-main",
+      "kind": "code",
+      "label": "main() [SRFSimpleFoam.C]",
+      "description": "位于 SRFSimpleFoam/SRFSimpleFoam.C:47-94，包含 1 个循环。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-SRFSimpleFoam-main"
+      ],
+      "source_refs": [
+        "src-SRFSimpleFoam-main"
+      ],
+      "extensions": {
+        "symbol": "main",
+        "loops": 1,
+        "parallel_regions": [],
+        "is_entry": true
+      }
+    },
+    {
+      "id": "nose-stagnation",
+      "kind": "physical",
+      "label": "01 车头减速与分流（滞止区）",
+      "description": "迎风面外部气流减速、动压转静压形成滞止区高压并向车顶、车底和两侧分流；源码由 UEqn.H 动量平衡、pEqn.H 连续性压力校正与 calc_cp 共同呈现。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-of-phys-report",
+        "ev-src-of-ueqn",
+        "ev-src-of-peqn"
+      ],
+      "source_refs": [
+        "src-of-ueqn",
+        "src-of-peqn"
+      ]
+    },
+    {
+      "id": "surface-flow",
+      "kind": "physical",
+      "label": "02 沿车身绕行与边界层",
+      "description": "外层气流随车身转弯加速/减速，近壁受黏性拖慢形成边界层并产生表面摩擦；源码通过 UEqn.H 的 turbulence->divDevReff(U) 与 SST 更新体现。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-of-phys-report",
+        "ev-src-of-ueqn",
+        "ev-src-of-simplefoam-loop"
+      ],
+      "source_refs": [
+        "src-of-ueqn",
+        "src-of-simplefoam-loop"
+      ]
+    },
+    {
+      "id": "rear-separation",
+      "kind": "physical",
+      "label": "03 后窗逆压梯度与气流分离",
+      "description": "车顶过渡至斜后窗时压力沿程回升（dP/ds > 0），低动量近壁气流减速、离壁甚至形成局部回流与再贴附；由全域动量/压力通量耦合与 SST 湍流模型共同求得。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-of-phys-report",
+        "ev-src-of-peqn",
+        "ev-src-of-simplefoam-loop"
+      ],
+      "source_refs": [
+        "src-of-peqn",
+        "src-of-simplefoam-loop"
+      ]
+    },
+    {
+      "id": "wake",
+      "kind": "physical",
+      "label": "04 车后尾流混合与风阻汇总",
+      "description": "车后慢流与外围快流混合并出现局部回流；尾板低压与车头高压及车身剪切经 forceCoeffsAll 投影汇总得到整车风阻系数 Cd。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-of-phys-report",
+        "ev-of-code-map"
+      ],
+      "source_refs": [
+        "src-of-simplefoam-loop"
+      ]
+    },
+    {
+      "id": "alg-simplec-loop",
+      "kind": "algorithm",
+      "label": "SIMPLEC 压力-速度耦合迭代（200 步）",
+      "description": "每轮外层步顺序执行：动量预测（UEqn.H, smoothSolver Ux/Uy/Uz）→ 压力与通量校正（pEqn.H, consistent yes, GAMG）→ SST 湍流更新（omega → k → nut）。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-of-code-map",
+        "ev-src-of-simplefoam-loop",
+        "ev-src-of-ueqn",
+        "ev-src-of-peqn"
+      ],
+      "source_refs": [
+        "src-of-simplefoam-loop",
+        "src-of-ueqn",
+        "src-of-peqn"
+      ]
+    },
+    {
+      "id": "alg-ldu-spmv",
+      "kind": "algorithm",
+      "label": "LDU 稀疏矩阵向量乘与非阻塞 Halo 通信",
+      "description": "lduMatrix::Amul/Tmul 先调用 initMatrixInterfaces 发起邻居 MPI 非阻塞交换，再执行本地内部单元（hasLowerCSR）或面循环 SpMV，最后 updateMatrixInterfaces 完成边界累加。",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-of-ldu-amul"
+      ],
+      "source_refs": [
+        "src-of-ldu-amul"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-simplec-nose",
+      "from": "alg-simplec-loop",
+      "to": "nose-stagnation",
+      "relation": "implements",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-of-code-map"
+      ]
+    },
+    {
+      "id": "edge-simplec-surface",
+      "from": "alg-simplec-loop",
+      "to": "surface-flow",
+      "relation": "implements",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-of-code-map"
+      ]
+    },
+    {
+      "id": "edge-simplec-rear",
+      "from": "alg-simplec-loop",
+      "to": "rear-separation",
+      "relation": "implements",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-of-code-map"
+      ]
+    },
+    {
+      "id": "edge-simplec-wake",
+      "from": "alg-simplec-loop",
+      "to": "wake",
+      "relation": "implements",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-of-code-map"
+      ]
+    },
+    {
+      "id": "edge-spmv-simplec",
+      "from": "alg-ldu-spmv",
+      "to": "alg-simplec-loop",
+      "relation": "implements",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-of-ldu-amul"
+      ]
+    },
+    {
+      "id": "edge-main-simplec",
+      "from": "code-SRFSimpleFoam-main",
+      "to": "alg-simplec-loop",
+      "relation": "implements",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-of-simplefoam-loop"
+      ]
+    },
+    {
+      "id": "edge-amul-spmv",
+      "from": "code-lduMatrixATmul-Foam::lduMatrix::Amul",
+      "to": "alg-ldu-spmv",
+      "relation": "implements",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-of-ldu-amul"
+      ]
+    }
+  ],
+  "data_objects": [
+    {
+      "id": "data-drivaer-U",
+      "label": "速度体场 U (volVectorField, 21.3M 单元)",
+      "meaning": "单元中心三维平均速度向量（m/s），在 UEqn.H 预测并在 pEqn.H:47 校正",
+      "dtype": "volVectorField (3 × float64)",
+      "shape": [
+        "21,303,139 cells",
+        "3"
+      ],
+      "ownership": "576 MPI Ranks 区域分解（均摊 ~36,985 cells/rank）",
+      "memory_layout": "AoS",
+      "size_bytes_expr": "21303139 * 3 * 8 ≈ 511.28 MB",
+      "parallel_distribution": "MPI domain decomposition (576 ranks)",
+      "comm_pattern": "lduInterfaceField non-blocking halo + solver Allreduce",
+      "theoretical_bytes": 511275336.0,
+      "instrumented_bytes": null,
+      "instrumented_bytes_status": "not_probed",
+      "measured_traffic_bytes": null,
+      "measured_traffic_status": "not_probed",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-of-createfields",
+        "ev-src-of-ueqn",
+        "ev-src-of-peqn"
+      ],
+      "source_refs": [
+        "src-of-createfields",
+        "src-of-ueqn",
+        "src-of-peqn"
+      ],
+      "lifetime": "常驻整个 200 步 SIMPLEC 外层循环"
+    },
+    {
+      "id": "data-drivaer-p",
+      "label": "运动学压力体场 p (volScalarField, 21.3M 单元)",
+      "meaning": "单元中心运动学压力 p = P/rho（m²/s²），由 GAMG 在 pEqn.H:33 求解",
+      "dtype": "volScalarField (float64)",
+      "shape": [
+        "21,303,139 cells"
+      ],
+      "ownership": "576 MPI Ranks 区域分解",
+      "memory_layout": "contiguous_1d",
+      "size_bytes_expr": "21303139 * 8 ≈ 170.43 MB",
+      "parallel_distribution": "MPI domain decomposition (576 ranks)",
+      "comm_pattern": "GAMG multi-level halo + coarse-grid MPI_Allreduce",
+      "theoretical_bytes": 170425112.0,
+      "instrumented_bytes": null,
+      "instrumented_bytes_status": "not_probed",
+      "measured_traffic_bytes": null,
+      "measured_traffic_status": "not_probed",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-of-createfields",
+        "ev-src-of-peqn"
+      ],
+      "source_refs": [
+        "src-of-createfields",
+        "src-of-peqn"
+      ],
+      "lifetime": "常驻整个 200 步 SIMPLEC 外层循环"
+    },
+    {
+      "id": "data-drivaer-phi",
+      "label": "面体积通量场 phi (surfaceScalarField)",
+      "meaning": "公共网格面上的有向体积通量（m³/s），在 pEqn.H:37 写回并驱动动量对流项",
+      "dtype": "surfaceScalarField (float64)",
+      "shape": [
+        "nFaces (internal + boundary)"
+      ],
+      "ownership": "576 MPI Ranks（含处理器边界面）",
+      "memory_layout": "contiguous_1d",
+      "parallel_distribution": "MPI domain decomposition (576 ranks)",
+      "comm_pattern": "processor patch flux exchange",
+      "theoretical_bytes": null,
+      "instrumented_bytes": null,
+      "instrumented_bytes_status": "not_probed",
+      "measured_traffic_bytes": null,
+      "measured_traffic_status": "not_probed",
+      "status": "observed",
+      "probe_status": "source_confirmed",
+      "source_origin": "source_analysis",
+      "evidence_ids": [
+        "ev-src-of-ueqn",
+        "ev-src-of-peqn"
+      ],
+      "source_refs": [
+        "src-of-ueqn",
+        "src-of-peqn"
+      ],
+      "lifetime": "常驻整个 200 步 SIMPLEC 外层循环"
+    }
+  ],
+  "claims": [],
+  "runs": [],
+  "metrics": [],
+  "experiments": [],
+  "hardware": {
+    "research": [
+      {
+        "id": "hw-drivaer-peak-unv",
+        "component": "cpu",
+        "category": "theoretical_perf",
+        "name": "目标节点 CPU 官方峰值算力 (FP64)",
+        "value": null,
+        "unit": "GFLOP/s",
+        "probe_status": "unverified",
+        "source_origin": "official_doc",
+        "evidence_ids": [],
+        "notes": "待确认目标集群节点具体芯片型号与频点后录入官方规格"
+      },
+      {
+        "id": "hw-drivaer-hbm-unv",
+        "component": "memory",
+        "category": "memory_bandwidth",
+        "name": "目标节点 HBM 官方理论带宽",
+        "value": null,
+        "unit": "GB/s",
+        "probe_status": "unverified",
+        "source_origin": "official_doc",
+        "evidence_ids": [],
+        "notes": "启动脚本含 bind_hbm.sh 提示目标平台具备 HBM 内存，但具体型号与带宽待目标机核实"
+      }
+    ],
+    "probing": [],
+    "roofline_status": "insufficient_data",
+    "target_platform": {
+      "name": "KunPeng HPC Cluster (576 MPI Ranks / HBM)",
+      "model": "未披露具体 CPU 型号（待目标机探测确认）",
+      "vendor": "KunPeng / ARM64 HPC",
+      "architecture": "aarch64 (unverified on current host)"
+    },
+    "architecture_diagram": "07_hardware/research/hardware_architecture.svg",
+    "roofline": {
+      "theoretical_peak_gflops": null,
+      "theoretical_bandwidth_gbs": null,
+      "measured_peak_gflops": null,
+      "measured_bandwidth_gbs": null,
+      "app_gflops": null,
+      "app_arithmetic_intensity": null,
+      "ridge_point_measured": null,
+      "bound_classification": null,
+      "precision": null,
+      "memory_level": null,
+      "status": "insufficient_data",
+      "notes": "缺少硬件实测峰值算力或实测内存带宽；缺少程序实测浮点性能或实测数据流量（算术强度），不生成 Roofline 实测性能点"
+    }
+  },
+  "versions": [
+    {
+      "id": "ver-native",
+      "role": "native",
+      "path": "versions/native",
+      "source_revision": "95f0c8fd74bc477eb9910338ad26d96adb0b763f",
+      "immutable": true,
+      "parent_version_id": null,
+      "description": "原始未修改科学计算程序基线（只读保护）。",
+      "created_at": "2026-12-08T13:18:37Z",
+      "evidence_ids": []
+    },
+    {
+      "id": "V0-drivaer-native",
+      "role": "native",
+      "path": "versions/native/V0-drivaer-native",
+      "snapshot_dir": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\versions\\native\\V0-drivaer-native",
+      "source_revision": "62eedcb9e41cdbb292833a9cabc2cac6801d077e",
+      "git_commit": "62eedcb9e41cdbb292833a9cabc2cac6801d077e",
+      "git_branch": "main",
+      "patch_path": "versions/native/V0-drivaer-native/changes.patch",
+      "immutable": true,
+      "parent_version_id": null,
+      "description": "OpenFOAM v2606 DrivAer 固定提交基线（95f0c8fd，0o444 只读对象库不可变快照）",
+      "created_at": "2026-12-08T13:18:38Z",
+      "user_decision": "pending",
+      "integrity_status": "verified",
+      "snapshots": {
+        "source_hashes": "file_hashes.json",
+        "objects_store": "../../objects",
+        "patch": "changes.patch",
+        "environment": "environment.json",
+        "hardware": "hardware.json",
+        "analysis": "analysis/analysis.json",
+        "performance": "performance/metrics.json",
+        "correctness": "correctness/runs.json",
+        "ideas": "ideas.snapshot.json",
+        "optimization": "optimization.md",
+        "decision": "decision.md"
+      },
+      "rollback_log": [],
+      "evidence_ids": []
+    }
+  ],
+  "optimization_ideas": [
+    {
+      "id": "IDEA-001",
+      "title": "优化 lduMatrix::Amul/Tmul 稀疏矩阵向量乘访存与循环结构",
+      "description": "核查 hasLowerCSR() 单元聚集路径与面分散写加路径在目标 CPU/HBM 上的带宽利用率，评估 SIMD 向量化与预取，保留非阻塞 halo 重叠（待实测验证假设）。",
+      "hypothesis": "核查 hasLowerCSR() 单元聚集路径与面分散写加路径在目标 CPU/HBM 上的带宽利用率，评估 SIMD 向量化与预取，保留非阻塞 halo 重叠（待实测验证假设）。",
+      "source_type": "ai",
+      "author": "SciSim-Opt",
+      "source_refs": [
+        "analysis/06_optimization/optimization_recommendations.md"
+      ],
+      "category": "memory",
+      "motivation": "",
+      "target_region_ids": [
+        "alg-ldu-spmv"
+      ],
+      "target_source_refs": [
+        "src-of-ldu-amul"
+      ],
+      "target_data_objects": [
+        "data-drivaer-U",
+        "data-drivaer-p"
+      ],
+      "hardware_features": [],
+      "applicable_versions": [],
+      "preconditions": "",
+      "expected_effect": "待实测验证（假设）",
+      "implementation_plan": "",
+      "risks": "",
+      "priority": "high",
+      "source_origin": "ai_hypothesis",
+      "status": "to_verify",
+      "user_decision": "pending",
+      "experiment_ids": [],
+      "measured_results": [],
+      "evidence_ids": [],
+      "created_at": "2026-12-08T13:18:38Z",
+      "updated_at": "2026-12-08T13:18:38Z",
+      "notes": ""
+    },
+    {
+      "id": "IDEA-002",
+      "title": "排查 576 进程 GAMG 压力求解的多 Rank 负载不均与粗网格全局归约",
+      "description": "先用 OT4SC_PROBE_INIT_MPI 与 mpiP 区分计算负载不均与全局归约开销，再定向优化分区权重或赛题允许范围内的 GAMG 粗化策略（待实测验证假设）。",
+      "hypothesis": "先用 OT4SC_PROBE_INIT_MPI 与 mpiP 区分计算负载不均与全局归约开销，再定向优化分区权重或赛题允许范围内的 GAMG 粗化策略（待实测验证假设）。",
+      "source_type": "ai",
+      "author": "SciSim-Opt",
+      "source_refs": [
+        "analysis/06_optimization/optimization_recommendations.md"
+      ],
+      "category": "communication",
+      "motivation": "",
+      "target_region_ids": [
+        "alg-simplec-loop",
+        "rear-separation"
+      ],
+      "target_source_refs": [
+        "src-of-peqn"
+      ],
+      "target_data_objects": [
+        "data-drivaer-p"
+      ],
+      "hardware_features": [],
+      "applicable_versions": [],
+      "preconditions": "",
+      "expected_effect": "待实测验证（假设）",
+      "implementation_plan": "",
+      "risks": "",
+      "priority": "high",
+      "source_origin": "ai_hypothesis",
+      "status": "to_research",
+      "user_decision": "pending",
+      "experiment_ids": [],
+      "measured_results": [],
+      "evidence_ids": [],
+      "created_at": "2026-12-08T13:18:38Z",
+      "updated_at": "2026-12-08T13:18:38Z",
+      "notes": ""
+    },
+    {
+      "id": "IDEA-003",
+      "title": "评估 SIMPLEC 校正阶段临时体场（rAU/rAtU/HbyA）复用与算子融合",
+      "description": "在 2130 万单元规模下排查 pEqn.H 临时场瞬态 HBM 流量与分配开销，确保与 consistent yes 数学等价（待实测验证假设）。",
+      "hypothesis": "在 2130 万单元规模下排查 pEqn.H 临时场瞬态 HBM 流量与分配开销，确保与 consistent yes 数学等价（待实测验证假设）。",
+      "source_type": "ai",
+      "author": "SciSim-Opt",
+      "source_refs": [
+        "analysis/06_optimization/optimization_recommendations.md"
+      ],
+      "category": "memory",
+      "motivation": "",
+      "target_region_ids": [
+        "alg-simplec-loop"
+      ],
+      "target_source_refs": [
+        "src-of-peqn",
+        "src-of-ueqn"
+      ],
+      "target_data_objects": [
+        "data-drivaer-U",
+        "data-drivaer-p",
+        "data-drivaer-phi"
+      ],
+      "hardware_features": [],
+      "applicable_versions": [],
+      "preconditions": "",
+      "expected_effect": "待实测验证（假设）",
+      "implementation_plan": "",
+      "risks": "",
+      "priority": "medium",
+      "source_origin": "ai_hypothesis",
+      "status": "to_research",
+      "user_decision": "pending",
+      "experiment_ids": [],
+      "measured_results": [],
+      "evidence_ids": [],
+      "created_at": "2026-12-08T13:18:38Z",
+      "updated_at": "2026-12-08T13:18:38Z",
+      "notes": ""
+    }
+  ],
+  "analysis_status": {
+    "intake": {
+      "status": "unverified",
+      "summary": "工作区已初始化，待核对源码版本、构建命令与赛题规则。",
+      "updated_at": "2026-12-08T13:18:37Z"
+    },
+    "background": {
+      "status": "source_confirmed",
+      "summary": "已完成 01 科学背景报告、三步概念分镜图与文献溯源（可配置联网渠道已启用）。",
+      "updated_at": "2026-12-08T13:18:38Z"
+    },
+    "hardware_research": {
+      "status": "unverified",
+      "summary": "已知目标环境使用 576 MPI 进程与 HBM 绑定，具体芯片官方峰值规格待确认。",
+      "updated_at": "2026-12-08T13:18:38Z"
+    },
+    "hardware_probing": {
+      "status": "not_probed",
+      "summary": "尚未在目标计算节点探测硬件与实测微基准（严格保持 null）。",
+      "updated_at": "2026-12-08T13:18:38Z"
+    },
+    "numerical_method": {
+      "status": "source_confirmed",
+      "summary": "稳态不可压缩 RANS + k-omega SST，采用有限体积法（FVM）与 SIMPLEC（consistent yes）压力-速度耦合迭代，21,303,139 单元、576 MPI 进程运行 200 步。",
+      "updated_at": "2026-12-08T13:18:38Z"
+    },
+    "code_map": {
+      "status": "source_confirmed",
+      "summary": "已静态扫描 21 个源文件（语言: cpp；适配器: regex-fallback），识别 10 个代码节点与 0 条静态调用边。",
+      "updated_at": "2026-12-08T13:18:38Z"
+    },
+    "execution_trace": {
+      "status": "not_probed",
+      "summary": "尚未执行程序运行与阶段计时。",
+      "updated_at": "2026-12-08T13:18:37Z"
+    },
+    "dataflow": {
+      "status": "source_confirmed",
+      "summary": "已识别 U/p/phi 与 LDU 矩阵对象及非阻塞 halo 通信边界；插桩与硬件实测流量均保持 null。",
+      "updated_at": "2026-12-08T13:18:38Z"
+    },
+    "performance": {
+      "status": "not_probed",
+      "summary": "识别 0 项实测热点，诊断 0 项瓶颈。",
+      "updated_at": "2026-12-08T13:18:38Z"
+    },
+    "roofline": {
+      "status": "insufficient_data",
+      "summary": "缺少硬件实测峰值算力或实测内存带宽；缺少程序实测浮点性能或实测数据流量（算术强度），不生成 Roofline 实测性能点",
+      "updated_at": "2026-12-08T13:18:38Z"
+    },
+    "optimization": {
+      "status": "not_probed",
+      "summary": "尚未开展受控优化实验。",
+      "updated_at": "2026-12-08T13:18:37Z"
+    }
+  },
+  "background": {
+    "figures": [
+      {
+        "id": "fig-drivaer-bg-3panel",
+        "title": "从一辆车算到整车风阻（三步概念分镜）",
+        "image_path": "01_background/illustration.png",
+        "caption": "从左往右读：1) 放入车身划定空气域；2) 蓝色流线展示绕流与车尾尾流；3) 右侧剖面用橙色箭头展示局部垂直压力与沿面摩擦。",
+        "kind": "scientific_image",
+        "source_origin": "source_analysis",
+        "source_attribution": "SciSim-Opt ImageGen 生成的概念分镜示意图（非风洞实拍或仿真云图）",
+        "scope": "面向零领域基础读者建立整车绕流与风阻概念",
+        "evidence_ids": [
+          "ev-drivaer-bg-report"
+        ]
+      },
+      {
+        "id": "fig-drivaer-fvm-cell",
+        "title": "有限体积最小计算单元（控制体与共用面通量）",
+        "image_path": "02_physical_process/detail_02.png",
+        "caption": "相邻两控制体通过橙色共用面交换通量，对左单元为流出、对右单元为流入。",
+        "kind": "diagram",
+        "source_origin": "source_analysis",
+        "source_attribution": "SciSim-Opt ImageGen 生成的控制体原理示意（实际算例使用多面体网格）",
+        "scope": "解释 FVM 守恒离散的最小计算单元",
+        "evidence_ids": [
+          "ev-drivaer-bg-report"
+        ]
+      },
+      {
+        "id": "fig-drivaer-rear-sep",
+        "title": "后窗逆压梯度与局部近壁回流放大示意",
+        "image_path": "02_physical_process/detail_01.png",
+        "caption": "外层主流继续向后掠过，后窗近壁低动量气流在逆压梯度下减速甚至倒流形成局部回流区。",
+        "kind": "diagram",
+        "source_origin": "source_analysis",
+        "source_attribution": "SciSim-Opt ImageGen 生成的后窗局部机理示意",
+        "scope": "对应物理阶段 rear-separation 的局部机理说明",
+        "evidence_ids": [
+          "ev-drivaer-bg-report"
+        ]
+      },
+      {
+        "id": "fig-drivaer-exec-flow",
+        "title": "DrivAer 稳态求解器执行主路径",
+        "image_path": "03_code_analysis/execution_overview.png",
+        "caption": "从 Allrun-solve 启动 576 进程到 simple.loop() 200 步迭代（UEqn -> pEqn -> SST -> write）并输出 End。",
+        "kind": "diagram",
+        "source_origin": "source_analysis",
+        "source_attribution": "SciSim-Opt 根据 simpleFoam.C 与归档运行日志绘制的执行主路径图",
+        "scope": "对应模块 03 执行流程总览",
+        "evidence_ids": [
+          "ev-drivaer-ref-readme"
+        ]
+      }
+    ],
+    "references": [
+      {
+        "id": "ref-drivaer-varney-2020",
+        "title": "Varney et al., DrivAer 风洞实验（不同车尾对尾流、表面压力与风阻的影响）",
+        "authors_or_org": "Loughborough University / Fluids 2020",
+        "locator": "https://doi.org/10.3390/fluids5040236 (报告引用: 01_background/report.md)",
+        "scope": "支持三厢与溜背车尾的滞止区、后窗分离再贴附及风阻抵消现象",
+        "source_origin": "official_doc",
+        "evidence_ids": [
+          "ev-drivaer-bg-report"
+        ]
+      },
+      {
+        "id": "ref-drivaer-tum-2012",
+        "title": "Heft et al., DrivAer 通用乘用车研究模型原始说明",
+        "authors_or_org": "Technical University of Munich (TUM)",
+        "locator": "https://doi.org/10.4271/2012-01-0168",
+        "scope": "说明 DrivAer 的设计动机与可更换车尾构型",
+        "source_origin": "official_doc",
+        "evidence_ids": [
+          "ev-drivaer-bg-report"
+        ]
+      },
+      {
+        "id": "ref-openfoam-v2606-docs",
+        "title": "OpenFOAM v2606 压力-速度耦合（SIMPLE/SIMPLEC）与力系数文档",
+        "authors_or_org": "OpenCFD / OpenFOAM",
+        "locator": "https://doc.openfoam.com/2606/tools/processing/solvers/pressure-velocity/",
+        "scope": "核对 UEqn/pEqn 离散、运动学压力约定及 forceCoeffs 归一化",
+        "source_origin": "official_doc",
+        "evidence_ids": [
+          "ev-drivaer-bg-report"
+        ]
+      }
+    ],
+    "online_research_status": "source_confirmed",
+    "search_channels": [
+      {
+        "id": "ch-arxiv",
+        "name": "arXiv",
+        "url": "https://arxiv.org",
+        "search_url_template": "https://arxiv.org/search/?query={query}&searchtype=all",
+        "category": "paper",
+        "enabled": true,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "学术论文与预印本检索渠道"
+      },
+      {
+        "id": "ch-github",
+        "name": "GitHub",
+        "url": "https://github.com",
+        "search_url_template": "https://github.com/search?q={query}",
+        "category": "code",
+        "enabled": true,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "开源科学计算仓库与优化实现参考"
+      },
+      {
+        "id": "ch-wikipedia",
+        "name": "Wikipedia",
+        "url": "https://en.wikipedia.org",
+        "search_url_template": "https://en.wikipedia.org/w/index.php?search={query}",
+        "category": "background",
+        "enabled": true,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "物理概念、数学模型与方程背景参考"
+      },
+      {
+        "id": "ch-nvidia-docs",
+        "name": "NVIDIA Docs",
+        "url": "https://docs.nvidia.com",
+        "search_url_template": "https://docs.nvidia.com/search/index.html?q={query}",
+        "category": "hardware",
+        "enabled": true,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "NVIDIA GPU/CUDA/Nsight 官方硬件与编程手册"
+      },
+      {
+        "id": "ch-intel-dev",
+        "name": "Intel Developer",
+        "url": "https://www.intel.com/content/www/us/en/developer",
+        "search_url_template": "https://www.intel.com/content/www/us/en/search.html?ws=text#q={query}",
+        "category": "hardware",
+        "enabled": true,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "Intel CPU/AVX-512/AMX/oneAPI 官方架构与优化手册"
+      },
+      {
+        "id": "ch-amd-rocm",
+        "name": "AMD ROCm Docs",
+        "url": "https://rocm.docs.amd.com",
+        "search_url_template": "https://rocm.docs.amd.com/en/latest/search.html?q={query}",
+        "category": "hardware",
+        "enabled": true,
+        "added_by": "default",
+        "resolution": "known_directory",
+        "notes": "AMD Instinct GPU/ROCm 官方文档"
+      },
+      {
+        "id": "ch-doc.openfoam.com-site",
+        "name": "OpenFOAM Docs",
+        "url": "https://doc.openfoam.com",
+        "search_url_template": "https://doc.openfoam.com/?s={query}",
+        "category": "code",
+        "enabled": true,
+        "added_by": "user",
+        "resolution": "direct_url",
+        "notes": "用户设置的网址渠道（https://doc.openfoam.com）"
+      },
+      {
+        "id": "ch-ieee-xplore",
+        "name": "IEEE Xplore",
+        "url": "https://ieeexplore.ieee.org",
+        "search_url_template": "https://ieeexplore.ieee.org/search/searchresult.jsp?queryText={query}",
+        "category": "paper",
+        "enabled": true,
+        "added_by": "user",
+        "resolution": "known_directory",
+        "notes": "用户按网站名称匹配目录：IEEE Xplore (https://ieeexplore.ieee.org)"
+      },
+      {
+        "id": "ch-openfoam",
+        "name": "OpenFOAM",
+        "url": "https://www.openfoam.com",
+        "search_url_template": "https://www.openfoam.com/documentation/guides/latest/doc/index.html",
+        "category": "code",
+        "enabled": true,
+        "added_by": "user",
+        "resolution": "known_directory",
+        "notes": "用户按网站名称匹配目录：OpenFOAM (https://www.openfoam.com)"
+      }
+    ],
+    "subject": {
+      "title": "DrivAer 三厢乘用车外部空气动力学绕流与风阻评估",
+      "domain": "计算流体力学（CFD）与汽车空气动力学",
+      "summary": "研究匀速行驶下空气如何绕过 DrivAer 三厢车身、在车尾形成尾流，并将车身各小块表面的压力与黏性摩擦汇总为整车风阻系数 Cd。",
+      "probe_status": "source_confirmed",
+      "source_origin": "official_doc",
+      "evidence_ids": [
+        "ev-drivaer-bg-report"
+      ]
+    },
+    "real_world_context": {
+      "summary": "在汽车外形设计中，仅改变车尾造型即可改变空气离壁方式、车尾压力分布与整车风阻。",
+      "why_compute": "单看风洞总阻力只能比较结果，而数值模拟可以同时给出整车周围的速度/压力流场与局部表面受力分布，从而把阻力差异追溯到车头、后窗和尾板等具体部位。",
+      "applications": [
+        "整车气动减阻与续航优化",
+        "车尾造型对比（三厢 vs 溜背）",
+        "风洞实验前的方案筛选"
+      ],
+      "probe_status": "source_confirmed",
+      "source_origin": "official_doc",
+      "evidence_ids": [
+        "ev-drivaer-bg-report"
+      ]
+    },
+    "physical_model": {
+      "summary": "定常不可压缩雷诺平均湍流（RANS）绕流，以三维多面体控制体为最小计算单元，相邻控制体经公共面交换通量。",
+      "phenomena": [
+        "车头迎风面气流减速、动能转静压并形成滞止区与分流",
+        "车身贴壁黏性拖慢形成边界层与壁面剪切摩擦",
+        "后窗斜坡逆压梯度（dP/ds > 0）引发近壁减速、分离剪切层与局部回流/再贴附",
+        "车后慢流混合形成尾流，尾板低压区与前部高压共同决定压差阻力"
+      ],
+      "quantities": [
+        {
+          "symbol": "U",
+          "name": "平均速度向量",
+          "unit": "m/s",
+          "meaning": "体单元中心的三维平均气流速度"
+        },
+        {
+          "symbol": "p",
+          "name": "运动学压力",
+          "unit": "m²/s²",
+          "meaning": "OpenFOAM 压力场 p = P/rho，恒密度下 Delta P = rho * Delta p"
+        },
+        {
+          "symbol": "phi",
+          "name": "面体积通量",
+          "unit": "m³/s",
+          "meaning": "穿过公共网格面的有向体积流量 (U_f · n_f) A_f"
+        },
+        {
+          "symbol": "k, omega",
+          "name": "SST 湍流量",
+          "unit": "m²/s², s⁻¹",
+          "meaning": "单位质量湍动能与比耗散率，用于估算湍流运动黏度 nu_t"
+        },
+        {
+          "symbol": "Cd",
+          "name": "整车风阻系数",
+          "unit": "1",
+          "meaning": "沿来流方向汇总车身小面压力与剪切受力后经动压与迎风面积归一化"
+        }
+      ],
+      "interactions": [
+        "上游边界层动量损耗直接决定后窗逆压梯度下是否分离",
+        "后窗与尾板不同朝向表面上的静压分布共同抵消或放大整车压差阻力"
+      ],
+      "probe_status": "source_confirmed",
+      "source_origin": "official_doc",
+      "evidence_ids": [
+        "ev-drivaer-bg-report"
+      ]
+    },
+    "mathematical_model": {
+      "summary": "稳态不可压缩 RANS 连续方程、动量守恒方程与 k-omega SST 湍流闭合模型，经有限体积法（FVM）离散为稀疏线性系统。",
+      "governing_equations": [
+        {
+          "name": "质量守恒（连续方程）",
+          "expression": "div(U) = 0  ==>  sum_{f in dV} phi_f = 0",
+          "meaning": "每个三维控制体各面净流出与流入体积通量平衡"
+        },
+        {
+          "name": "动量守恒（RANS）",
+          "expression": "rho (U · grad) U = -grad(P) + div(tau_eff)",
+          "meaning": "对流动量变化与压力梯度、黏性及湍流有效应力平衡"
+        },
+        {
+          "name": "整车阻力汇总",
+          "expression": "D = sum_{f in body} [-(P_f - P_ref) n_{b,f} + tau_{w,f}] · e_D A_f",
+          "meaning": "沿来流方向投影累加车身全部边界面上的压力与壁面摩擦"
+        }
+      ],
+      "assumptions": [
+        "恒密度不可压缩空气",
+        "稳态雷诺平均（不解析瞬态涡脱落时间历程）",
+        "无额外体积力"
+      ],
+      "boundary_conditions": [
+        "来流参考速度 U_inf = 38.889 m/s，参考迎风面积 A_ref = 2.17 m²",
+        "车身固定无滑移壁面，穿面通量为零"
+      ],
+      "initial_conditions": [
+        "归档运行从 Time = 0 初始场开始，迭代执行 Time = 1..200"
+      ],
+      "probe_status": "source_confirmed",
+      "source_origin": "official_doc",
+      "evidence_ids": [
+        "ev-drivaer-bg-report",
+        "ev-drivaer-ref-readme"
+      ]
+    }
+  },
+  "gaps": [
+    {
+      "id": "gap-intake",
+      "stage": "intake",
+      "probe_status": "unverified",
+      "description": "尚未核对源码版本、构建运行条件和数值正确性标准。",
+      "impact": "当前仅完成工作区初始化，未发生程序运行或性能测量。",
+      "next_action": "使用 sci-project-intake 接入具体项目，并在 versions/native/ 固定原始基线信息。"
+    },
+    {
+      "id": "gap-problem-rules",
+      "stage": "intake",
+      "probe_status": "unverified",
+      "description": "尚未提供赛题原文，PROBLEM_RULES.md 仍为初始占位模板。",
+      "impact": "无法自动约束允许修改范围、正确性红线与评分口径。",
+      "next_action": "提供赛题后运行 generate_problem_rules.py 自动生成 PROBLEM_RULES.md 并回写证据。"
+    },
+    {
+      "id": "gap-clang-ast-unavailable",
+      "stage": "code_map",
+      "probe_status": "unverified",
+      "description": "当前环境未能对 21 个 C/C++/CUDA 文件运行 Clang AST（原因：clang executable not found on PATH），已诚实降级为 regex-fallback 扫描。",
+      "impact": "复杂模板、宏展开或跨文件重载的静态调用与循环边界精确度低于 Clang AST。",
+      "next_action": "安装 LLVM/Clang 并生成 compile_commands.json 后重新执行 scan-code，即可自动启用 clang-ast 适配器。"
+    },
+    {
+      "id": "gap-drivaer-target-perf",
+      "stage": "performance",
+      "probe_status": "not_probed",
+      "description": "当前本地仓库仅含 DrivAer 求解器源码与历史运行摘录，缺少 21M 网格与 576 核集群原始计时/Profiling 日志。",
+      "impact": "纯净基准 wall_time、阶段耗时占比、多 Rank 负载均衡与 Roofline 实测点均保持 null / insufficient_data。",
+      "next_action": "在目标 Linux/MPI 集群运行 run_and_record.py、stage_instrument.py 与 ingest_perf.py 补采真实数据。"
+    },
+    {
+      "id": "gap-drivaer-target-hw",
+      "stage": "hardware_probing",
+      "probe_status": "not_probed",
+      "description": "尚未在目标 576 核计算节点执行硬件探测与 DGEMM/STREAM HBM 微基准。",
+      "impact": "硬件实测算力、实际内存带宽与 Roofline 上界保持 null。",
+      "next_action": "在目标节点运行 hardware_manager.py probe-env --is-target 与 ingest-benchmark。"
+    }
+  ],
+  "numerical_model": {
+    "summary": "稳态不可压缩 RANS + k-omega SST，采用有限体积法（FVM）与 SIMPLEC（consistent yes）压力-速度耦合迭代，21,303,139 单元、576 MPI 进程运行 200 步。",
+    "governing_equations": [
+      {
+        "name": "连续方程",
+        "expression": "sum_f phi_f = 0",
+        "meaning": "每个多面体控制体净通量守恒"
+      },
+      {
+        "name": "动量方程",
+        "expression": "fvm::div(phi, U) + turbulence->divDevReff(U) == -fvc::grad(p)",
+        "meaning": "UEqn.H 动量预测"
+      },
+      {
+        "name": "压力泊松方程",
+        "expression": "fvm::laplacian(rAtU(), p) == fvc::div(phiHbyA)",
+        "meaning": "pEqn.H GAMG 压力与通量校正"
+      }
+    ],
+    "discretization_methods": [
+      "有限体积法 (FVM, 多面体控制体)",
+      "SIMPLEC (consistent yes)",
+      "GAMG + symGaussSeidel",
+      "k-omega SST"
+    ],
+    "solvers": [
+      {
+        "field": "U, k, omega",
+        "solver": "smoothSolver",
+        "smoother": "symGaussSeidel",
+        "tolerance": "1e-4"
+      },
+      {
+        "field": "p",
+        "solver": "GAMG",
+        "smoother": "symGaussSeidel",
+        "tolerance": "1e-8",
+        "post_sweeps": 2
+      }
+    ],
+    "iteration_hierarchy": [
+      {
+        "level": "外层稳态循环",
+        "description": "while (simple.loop()) 执行 Time = 1..200（归档无提前收敛退出）"
+      },
+      {
+        "level": "单步内方程顺序",
+        "description": "Ux -> Uy -> Uz (smoothSolver) -> p (GAMG, 第1步45内迭代) -> omega -> k (smoothSolver)"
+      },
+      {
+        "level": "线性代数内核",
+        "description": "lduMatrix::Amul / Tmul / residual（非阻塞 halo 重叠本地 SpMV）"
+      }
+    ],
+    "phase_ids": [
+      "nose-stagnation",
+      "surface-flow",
+      "rear-separation",
+      "wake",
+      "alg-simplec-loop",
+      "alg-ldu-spmv"
+    ],
+    "evidence_ids": [
+      "ev-of-phys-report",
+      "ev-of-code-map",
+      "ev-drivaer-ref-readme"
+    ]
+  },
+  "visual_canvas": {
+    "image_path": "02_physical_process/overview.png",
+    "caption": "DrivAer 三厢车外部绕流概念总览（来自模块 02 hotspots.json 的 4 处多边形热区与编号标记）。",
+    "alt": "三厢车朝左，蓝色来流分流绕过车顶与车底，琥珀色线在后窗离壁，淡蓝色尾流位于车尾下游。",
+    "hotspots": [
+      {
+        "id": "hs-nose-stagnation",
+        "label": "车头减速与分流",
+        "target_id": "nose-stagnation",
+        "shape": "polygon",
+        "points": [
+          [
+            0.045,
+            0.5
+          ],
+          [
+            0.099,
+            0.451
+          ],
+          [
+            0.178,
+            0.45
+          ],
+          [
+            0.246,
+            0.488
+          ],
+          [
+            0.235,
+            0.555
+          ],
+          [
+            0.211,
+            0.688
+          ],
+          [
+            0.222,
+            0.756
+          ],
+          [
+            0.135,
+            0.78
+          ],
+          [
+            0.069,
+            0.72
+          ]
+        ],
+        "marker": [
+          0.184,
+          0.638
+        ],
+        "observe": "对照车头附近的速度矢量和车身静压，找迎面减速、局部高压以及气流转向的位置。",
+        "target_url": "02_physical_process/interactive.html#nose-stagnation"
+      },
+      {
+        "id": "hs-surface-flow",
+        "label": "沿车身绕行",
+        "target_id": "surface-flow",
+        "shape": "polygon",
+        "points": [
+          [
+            0.246,
+            0.469
+          ],
+          [
+            0.329,
+            0.362
+          ],
+          [
+            0.401,
+            0.261
+          ],
+          [
+            0.46,
+            0.217
+          ],
+          [
+            0.534,
+            0.215
+          ],
+          [
+            0.602,
+            0.245
+          ],
+          [
+            0.609,
+            0.307
+          ],
+          [
+            0.532,
+            0.318
+          ],
+          [
+            0.46,
+            0.317
+          ],
+          [
+            0.421,
+            0.351
+          ],
+          [
+            0.365,
+            0.438
+          ],
+          [
+            0.326,
+            0.49
+          ],
+          [
+            0.27,
+            0.53
+          ]
+        ],
+        "marker": [
+          0.474,
+          0.267
+        ],
+        "observe": "从车顶或侧面沿法向向空气中取线，看速度从壁面升到外层的剖面并与壁面剪切对应。",
+        "target_url": "02_physical_process/interactive.html#surface-flow"
+      },
+      {
+        "id": "hs-rear-separation",
+        "label": "后窗气流分离",
+        "target_id": "rear-separation",
+        "shape": "polygon",
+        "points": [
+          [
+            0.61,
+            0.276
+          ],
+          [
+            0.661,
+            0.284
+          ],
+          [
+            0.715,
+            0.33
+          ],
+          [
+            0.758,
+            0.404
+          ],
+          [
+            0.749,
+            0.472
+          ],
+          [
+            0.691,
+            0.457
+          ],
+          [
+            0.642,
+            0.418
+          ],
+          [
+            0.601,
+            0.355
+          ]
+        ],
+        "marker": [
+          0.656,
+          0.366
+        ],
+        "observe": "比较后窗中央与偏离中央的速度矢量切面和沿壁剪切方向，区分后窗回流与更下游尾流。",
+        "target_url": "02_physical_process/interactive.html#rear-separation"
+      },
+      {
+        "id": "hs-wake",
+        "label": "车后尾流",
+        "target_id": "wake",
+        "shape": "polygon",
+        "points": [
+          [
+            0.765,
+            0.482
+          ],
+          [
+            0.791,
+            0.458
+          ],
+          [
+            0.852,
+            0.49
+          ],
+          [
+            0.92,
+            0.49
+          ],
+          [
+            0.981,
+            0.502
+          ],
+          [
+            0.981,
+            0.729
+          ],
+          [
+            0.906,
+            0.74
+          ],
+          [
+            0.83,
+            0.772
+          ],
+          [
+            0.766,
+            0.754
+          ],
+          [
+            0.748,
+            0.671
+          ]
+        ],
+        "marker": [
+          0.834,
+          0.609
+        ],
+        "observe": "用沿来流方向的速度分量 Ux < 0 识别回流，再检查车尾各分区的表面压力与受力贡献。",
+        "target_url": "02_physical_process/interactive.html#wake"
+      }
+    ]
+  },
+  "bottlenecks": []
+}

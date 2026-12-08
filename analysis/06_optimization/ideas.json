@@ -1,0 +1,125 @@
+{
+  "updated_at": "2026-12-08T13:18:38Z",
+  "count": 3,
+  "ideas": [
+    {
+      "id": "IDEA-001",
+      "title": "优化 lduMatrix::Amul/Tmul 稀疏矩阵向量乘访存与循环结构",
+      "description": "核查 hasLowerCSR() 单元聚集路径与面分散写加路径在目标 CPU/HBM 上的带宽利用率，评估 SIMD 向量化与预取，保留非阻塞 halo 重叠（待实测验证假设）。",
+      "hypothesis": "核查 hasLowerCSR() 单元聚集路径与面分散写加路径在目标 CPU/HBM 上的带宽利用率，评估 SIMD 向量化与预取，保留非阻塞 halo 重叠（待实测验证假设）。",
+      "source_type": "ai",
+      "author": "SciSim-Opt",
+      "source_refs": [
+        "analysis/06_optimization/optimization_recommendations.md"
+      ],
+      "category": "memory",
+      "motivation": "",
+      "target_region_ids": [
+        "alg-ldu-spmv"
+      ],
+      "target_source_refs": [
+        "src-of-ldu-amul"
+      ],
+      "target_data_objects": [
+        "data-drivaer-U",
+        "data-drivaer-p"
+      ],
+      "hardware_features": [],
+      "applicable_versions": [],
+      "preconditions": "",
+      "expected_effect": "待实测验证（假设）",
+      "implementation_plan": "",
+      "risks": "",
+      "priority": "high",
+      "source_origin": "ai_hypothesis",
+      "status": "to_verify",
+      "user_decision": "pending",
+      "experiment_ids": [],
+      "measured_results": [],
+      "evidence_ids": [],
+      "created_at": "2026-12-08T13:18:38Z",
+      "updated_at": "2026-12-08T13:18:38Z",
+      "notes": ""
+    },
+    {
+      "id": "IDEA-002",
+      "title": "排查 576 进程 GAMG 压力求解的多 Rank 负载不均与粗网格全局归约",
+      "description": "先用 OT4SC_PROBE_INIT_MPI 与 mpiP 区分计算负载不均与全局归约开销，再定向优化分区权重或赛题允许范围内的 GAMG 粗化策略（待实测验证假设）。",
+      "hypothesis": "先用 OT4SC_PROBE_INIT_MPI 与 mpiP 区分计算负载不均与全局归约开销，再定向优化分区权重或赛题允许范围内的 GAMG 粗化策略（待实测验证假设）。",
+      "source_type": "ai",
+      "author": "SciSim-Opt",
+      "source_refs": [
+        "analysis/06_optimization/optimization_recommendations.md"
+      ],
+      "category": "communication",
+      "motivation": "",
+      "target_region_ids": [
+        "alg-simplec-loop",
+        "rear-separation"
+      ],
+      "target_source_refs": [
+        "src-of-peqn"
+      ],
+      "target_data_objects": [
+        "data-drivaer-p"
+      ],
+      "hardware_features": [],
+      "applicable_versions": [],
+      "preconditions": "",
+      "expected_effect": "待实测验证（假设）",
+      "implementation_plan": "",
+      "risks": "",
+      "priority": "high",
+      "source_origin": "ai_hypothesis",
+      "status": "to_research",
+      "user_decision": "pending",
+      "experiment_ids": [],
+      "measured_results": [],
+      "evidence_ids": [],
+      "created_at": "2026-12-08T13:18:38Z",
+      "updated_at": "2026-12-08T13:18:38Z",
+      "notes": ""
+    },
+    {
+      "id": "IDEA-003",
+      "title": "评估 SIMPLEC 校正阶段临时体场（rAU/rAtU/HbyA）复用与算子融合",
+      "description": "在 2130 万单元规模下排查 pEqn.H 临时场瞬态 HBM 流量与分配开销，确保与 consistent yes 数学等价（待实测验证假设）。",
+      "hypothesis": "在 2130 万单元规模下排查 pEqn.H 临时场瞬态 HBM 流量与分配开销，确保与 consistent yes 数学等价（待实测验证假设）。",
+      "source_type": "ai",
+      "author": "SciSim-Opt",
+      "source_refs": [
+        "analysis/06_optimization/optimization_recommendations.md"
+      ],
+      "category": "memory",
+      "motivation": "",
+      "target_region_ids": [
+        "alg-simplec-loop"
+      ],
+      "target_source_refs": [
+        "src-of-peqn",
+        "src-of-ueqn"
+      ],
+      "target_data_objects": [
+        "data-drivaer-U",
+        "data-drivaer-p",
+        "data-drivaer-phi"
+      ],
+      "hardware_features": [],
+      "applicable_versions": [],
+      "preconditions": "",
+      "expected_effect": "待实测验证（假设）",
+      "implementation_plan": "",
+      "risks": "",
+      "priority": "medium",
+      "source_origin": "ai_hypothesis",
+      "status": "to_research",
+      "user_decision": "pending",
+      "experiment_ids": [],
+      "measured_results": [],
+      "evidence_ids": [],
+      "created_at": "2026-12-08T13:18:38Z",
+      "updated_at": "2026-12-08T13:18:38Z",
+      "notes": ""
+    }
+  ]
+}

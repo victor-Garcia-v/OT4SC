@@ -1,0 +1,4 @@
+interface:
+  display_name: "科学背景联网研究与概念图解"
+  short_description: "面向开发者讲解现实问题、物理背景、可配置联网渠道与分步图解。"
+  default_prompt: "使用 $background-research 调研当前科学计算项目的现实背景、配置联网查找渠道并生成报告与分步图解。"

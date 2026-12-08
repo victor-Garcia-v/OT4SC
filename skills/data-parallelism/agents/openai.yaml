@@ -1,0 +1,4 @@
+interface:
+  display_name: "数据流三口径与多 Rank 并行分析"
+  short_description: "分析数据布局、通信边界、理论/插桩/硬件三口径流量与 MPI 多 Rank 统计。"
+  default_prompt: "使用 $data-parallelism 梳理物理数据流、三口径流量、并行执行实体层次与 MPI 多 Rank 负载均衡。"

@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f6f0">
+  <title>DrivAer 绕流机理 · SciSim-Opt</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f8f6f0;
+      --surface: #fdfcf8;
+      --ink: #1e2b30;
+      --muted: #526269;
+      --line: #d9dcd5;
+      --blue: #205573;
+      --blue-pale: #e9f0f2;
+      --highlight: #2b7aa82c;
+      --sans: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      --serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.65 var(--sans); }
+    a { color: var(--blue); text-underline-offset: .2em; }
+    a:focus-visible, summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+    h1, h2, p { margin: 0; text-wrap: pretty; }
+    h1, h2 { font-family: var(--serif); text-wrap: balance; }
+    h1 { font-size: clamp(2rem, 5vw, 3.75rem); line-height: 1.13; }
+    h1 span { display: inline-block; max-inline-size: 100%; }
+    h2 { font-size: clamp(1.5rem, 3vw, 2.15rem); line-height: 1.25; }
+    main { width: min(1120px, calc(100% - 2rem)); margin-inline: auto; padding-block: 2.75rem 4rem; }
+
+    .masthead { display: grid; gap: .65rem; margin-block-end: 1.5rem; }
+    .brand { color: var(--blue); font-size: .82rem; font-weight: 720; letter-spacing: .06em; }
+    .intro { color: var(--muted); max-width: 64ch; }
+    .intro a { white-space: nowrap; }
+    figure { margin: 0; }
+    .canvas { position: relative; border: 1px solid var(--line); border-radius: .4rem; background: var(--surface); }
+    .canvas img { display: block; width: 100%; height: auto; border-radius: inherit; }
+    .region {
+      position: absolute;
+      inset: 0;
+      clip-path: var(--area);
+      background: transparent;
+    }
+    .region:hover { background: var(--highlight); }
+    .marker {
+      position: absolute;
+      display: grid;
+      place-items: center;
+      inset-inline-start: var(--left);
+      inset-block-start: var(--top);
+      transform: translate(-50%, -50%);
+      inline-size: clamp(1.75rem, 4vw, 2.5rem);
+      aspect-ratio: 1;
+      border: 2px solid var(--blue);
+      border-radius: 50%;
+      color: var(--blue);
+      background: var(--surface);
+      text-decoration: none;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+      font-size: clamp(.78rem, 1.7vw, 1rem);
+    }
+    .marker:hover, .marker:focus-visible { color: var(--surface); background: var(--blue); }
+    figcaption { padding-block-start: .5rem; color: var(--muted); font-size: .84rem; }
+
+    .stage-nav { margin-block: 1rem 1.6rem; }
+    .stage-links {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: .5rem;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .stage-links a {
+      display: flex;
+      align-items: baseline;
+      gap: .55rem;
+      min-height: 44px;
+      padding: .65rem .8rem;
+      border: 1px solid var(--line);
+      border-radius: .35rem;
+      text-decoration: none;
+      font-weight: 680;
+    }
+    .stage-links a:hover { background: var(--blue-pale); }
+    .order { font: .79rem/1.5 ui-monospace, monospace; opacity: .82; }
+
+    .stage {
+      display: grid;
+      gap: .8rem;
+      margin-block: 1rem;
+      padding: clamp(1rem, 3vw, 1.8rem);
+      border: 1px solid var(--line);
+      border-radius: .4rem;
+      background: var(--surface);
+      scroll-margin-top: 1rem;
+    }
+    .stage p { max-width: 68ch; }
+    .stage:target { border-color: var(--blue); }
+    .stage h2 span { color: var(--blue); margin-inline-end: .35rem; }
+    .observe { border-top: 1px solid var(--line); padding-top: .65rem; }
+    .observe strong { color: var(--blue); margin-inline-end: .4rem; }
+    .mechanism {
+      max-inline-size: 50rem;
+      padding: .5rem .75rem;
+      background: var(--blue-pale);
+      border-radius: .3rem;
+    }
+    .mechanism summary { min-height: 2.25rem; align-content: center; color: var(--blue); font-weight: 700; cursor: pointer; }
+    .mechanism summary:hover { text-decoration: underline; text-underline-offset: .2em; }
+    .mechanism-body { display: grid; gap: .65rem; padding-block: .4rem .3rem; }
+    .detail-figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: .3rem; }
+    .stage-actions { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+    .principles {
+      display: grid;
+      gap: .9rem;
+      margin-block-start: 2rem;
+      padding: clamp(1rem, 3vw, 1.8rem);
+      border: 1px solid var(--line);
+      border-radius: .4rem;
+      background: var(--surface);
+      scroll-margin-top: 1rem;
+    }
+    .principles:target { border-color: var(--blue); }
+    .principles > :is(p, figure) { max-inline-size: 50rem; }
+    .equation {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: start;
+      align-items: baseline;
+      gap: .35em 1em;
+      padding: .45rem .65rem;
+      border: 1px solid var(--line);
+      border-radius: .25rem;
+      background: var(--surface);
+      color: var(--ink);
+      font: 1.05rem/1.65 Georgia, "Times New Roman", serif;
+    }
+    .equation b { font-weight: 700; }
+
+    @supports selector(:has(*)) {
+      .stage { display: none; }
+      .stage:target, body:not(:has(.stage:target)) #nose-stagnation { display: grid; }
+      body:not(:has(.stage:target)) :is(.stage-links a, .marker)[href="#nose-stagnation"],
+      body:has(#nose-stagnation:target) :is(.stage-links a, .marker)[href="#nose-stagnation"],
+      body:has(#surface-flow:target) :is(.stage-links a, .marker)[href="#surface-flow"],
+      body:has(#rear-separation:target) :is(.stage-links a, .marker)[href="#rear-separation"],
+      body:has(#wake:target) :is(.stage-links a, .marker)[href="#wake"] {
+        color: var(--surface);
+        background: var(--blue);
+        border-color: var(--blue);
+      }
+      body:has(#nose-stagnation:target) .region[href="#nose-stagnation"],
+      body:has(#surface-flow:target) .region[href="#surface-flow"],
+      body:has(#rear-separation:target) .region[href="#rear-separation"],
+      body:has(#wake:target) .region[href="#wake"] { background: var(--highlight); }
+    }
+
+    @media (max-width: 625px) {
+      main { width: calc(100% - 1.5rem); padding-top: 1.65rem; }
+      .stage-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stage-links a { font-size: .91rem; }
+    }
+    @media (max-width: 370px) {
+      .stage-links a { padding-inline: .45rem; gap: .3rem; }
+    }
+    @media print {
+      main { width: 100%; padding: 0; }
+      .stage { display: grid; break-inside: avoid; }
+      .stage-nav, .stage-actions { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <p class="brand">SciSim-Opt / 物理模拟过程</p>
+      <h1><span>DrivAer</span> <span>绕流机理</span></h1>
+      <p class="intro">为什么气流到了后窗会离开车身？点击图中区域，沿气流看速度、压力与受力怎样关联。<a href="#calculation">计算单元与公式</a> · <a href="report.md">读完整报告</a></p>
+    </header>
+
+    <figure id="overview">
+      <div class="canvas">
+        <img src="overview.png" width="2172" height="724" alt="三厢车朝左。蓝色来流在车头分开，绕过车顶和车底。后窗上方琥珀色气流离开表面，车尾右侧淡蓝尾流局部向车尾回卷。">
+        <!-- Hit regions and marker positions use the normalized coordinates in hotspots.json. -->
+        <a class="region" href="#nose-stagnation" tabindex="-1" aria-hidden="true"
+           style="--area: polygon(4.5% 50%, 9.9% 45.1%, 17.8% 45%, 24.6% 48.8%, 23.5% 55.5%, 21.1% 68.8%, 22.2% 75.6%, 13.5% 78%, 6.9% 72%)"></a>
+        <a class="region" href="#surface-flow" tabindex="-1" aria-hidden="true"
+           style="--area: polygon(24.6% 46.9%, 32.9% 36.2%, 40.1% 26.1%, 46% 21.7%, 53.4% 21.5%, 60.2% 24.5%, 60.9% 30.7%, 53.2% 31.8%, 46% 31.7%, 42.1% 35.1%, 36.5% 43.8%, 32.6% 49%, 27% 53%)"></a>
+        <a class="region" href="#rear-separation" tabindex="-1" aria-hidden="true"
+           style="--area: polygon(61% 27.6%, 66.1% 28.4%, 71.5% 33%, 75.8% 40.4%, 74.9% 47.2%, 69.1% 45.7%, 64.2% 41.8%, 60.1% 35.5%)"></a>
+        <a class="region" href="#wake" tabindex="-1" aria-hidden="true"
+           style="--area: polygon(76.5% 48.2%, 79.1% 45.8%, 85.2% 49%, 92% 49%, 98.1% 50.2%, 98.1% 72.9%, 90.6% 74%, 83% 77.2%, 76.6% 75.4%, 74.8% 67.1%)"></a>
+        <a class="marker" href="#nose-stagnation" aria-label="1 车头减速与分流" style="--left: 18.4%; --top: 63.8%">1</a>
+        <a class="marker" href="#surface-flow" aria-label="2 沿车身绕行" style="--left: 47.4%; --top: 26.7%">2</a>
+        <a class="marker" href="#rear-separation" aria-label="3 后窗气流分离" style="--left: 65.6%; --top: 36.6%">3</a>
+        <a class="marker" href="#wake" aria-label="4 车后尾流" style="--left: 83.4%; --top: 60.9%">4</a>
+      </div>
+      <figcaption>概念示意图。蓝色箭头示意流向，琥珀色标出后窗上方的分离，淡蓝区示意尾流。</figcaption>
+    </figure>
+
+    <nav class="stage-nav" aria-label="沿车身的四个区域">
+      <ol class="stage-links">
+        <li><a href="#nose-stagnation"><span class="order" aria-hidden="true">01</span> 车头减速与分流</a></li>
+        <li><a href="#surface-flow"><span class="order" aria-hidden="true">02</span> 沿车身绕行</a></li>
+        <li><a href="#rear-separation"><span class="order" aria-hidden="true">03</span> 后窗气流分离</a></li>
+        <li><a href="#wake"><span class="order" aria-hidden="true">04</span> 车后尾流</a></li>
+      </ol>
+    </nav>
+
+    <article class="stage" id="nose-stagnation" tabindex="-1">
+      <h2><span>01</span> 车头减速与分流</h2>
+      <p>迎风面附近的外部气流减速，静压升高，形成滞止区。附近气流从这里向车顶、车底和两侧分开。</p>
+      <details class="mechanism">
+        <summary>为什么减速会伴随压力升高</summary>
+        <div class="mechanism-body">
+          <p>在损耗较小的外部流线上，可把总压理解为静压与动压之和。接近车头时，空气减速，动压减小，静压随之升高。压力差又推动附近的空气转向。车头表面受到较高压力，就会有朝车尾方向的推力。</p>
+          <p class="equation"><span><var>P</var> + ½ <var>ρ</var>|<b>U</b>|² ≈ 常数</span></p>
+        </div>
+      </details>
+      <p class="observe"><strong>怎样核对</strong>对照车头附近的速度矢量和车身静压，找迎面减速、局部高压以及气流转向的位置。</p>
+      <p class="stage-actions"><a href="#surface-flow">沿车身继续看 →</a><a href="#overview">返回总览</a></p>
+    </article>
+
+    <article class="stage" id="surface-flow" tabindex="-1">
+      <h2><span>02</span> 沿车身绕行</h2>
+      <p>外层气流沿车身转弯，贴壁空气受黏性拖慢。在固定车身表面速度为零，向外才逐渐接近主流速度，这一薄层叫边界层。</p>
+      <details class="mechanism">
+        <summary>边界层为什么关系到后窗分离</summary>
+        <div class="mechanism-body">
+          <p>相邻空气层的速度不同，黏性让它们交换动量。车壁附近由此产生表面摩擦，也留下了一层更难顶住下游压力回升的慢流。湍流混合能把外层的部分动量带回近壁区，因此车尾形状和边界层当时的状态都会影响分离。</p>
+        </div>
+      </details>
+      <p class="observe"><strong>怎样核对</strong>从车顶或侧面一处沿法向向空气中取线，看速度怎样从壁面升到外层，并与该处壁面剪切对应。</p>
+      <p class="stage-actions"><a href="#rear-separation">看后窗上方的变化 →</a><a href="#overview">返回总览</a></p>
+    </article>
+
+    <article class="stage" id="rear-separation" tabindex="-1">
+      <h2><span>03</span> 后窗气流分离</h2>
+      <p>后窗附近若沿流向出现压力回升，原本较慢的近壁气流可能先停下、甚至倒流，外侧气流仍向后掠过，形成分离。</p>
+      <details class="mechanism">
+        <summary>看分离、回流与再贴附的局部图</summary>
+        <div class="mechanism-body">
+          <figure class="detail-figure">
+            <img src="detail_01.png" width="2172" height="724" alt="后窗剖面中，主流长箭头向后，贴近后窗的短箭头向前，分离的气流向下游靠近行李厢盖。" loading="lazy">
+            <figcaption>长箭头是外层向后的气流，短箭头是后窗附近的近壁回流。局部位置作示意。</figcaption>
+          </figure>
+          <p>近似二维地看，分离前沿流向的壁面剪切会减弱，在分离点可降到零。离壁后的快流与下方慢流之间形成剪切层。如果气流在车身结束前重新贴回表面，中间就会形成局部回流区。三厢 DrivAer 的风洞实验观察到了这种分离和再贴附。</p>
+          <p class="equation"><span>d<var>P</var>/d<var>s</var> &gt; 0</span><span><var>τ</var><sub>w,t</sub> = <var>μ</var>(∂<var>U</var><sub>t</sub>/∂<var>n</var>)<sub>w</sub></span></p>
+          <p><var>s</var> 顺着车壁向下游，<var>n</var> 从车壁指向空气。第一个关系表示压力沿程回升，第二个式子用近壁速度梯度表示光滑壁面上的切向剪切。</p>
+        </div>
+      </details>
+      <p class="observe"><strong>怎样核对</strong>比较后窗中央与两侧的速度矢量和沿壁剪切方向。后窗上方的回流与更下游的整车尾流需要在不同位置观察。</p>
+      <p class="stage-actions"><a href="#wake">追到车后的尾流 →</a><a href="#overview">返回总览</a></p>
+    </article>
+
+    <article class="stage" id="wake" tabindex="-1">
+      <h2><span>04</span> 车后尾流</h2>
+      <p>车后慢流与外围快流混合，速度亏损通常向下游逐渐变弱。近尾流还可能有局部空气朝车尾回卷。</p>
+      <details class="mechanism">
+        <summary>为什么尾流变长，整车风阻却可能接近</summary>
+        <div class="mechanism-body">
+          <p>尾板上的压力向前推，尾板压力偏低时，前部向后的推力就较少被抵消。后窗、尾板和行李厢盖各有不同的朝向，同样的压力变化对前后方向的力贡献不同。</p>
+          <p>风洞中三厢式的尾流比溜背更长，后窗与行李厢区域测得的压力也较高。相关的受力变化抵消了部分尾基部压力阻力的差异，两者整车阻力系数仍接近。<a href="https://doi.org/10.3390/fluids5040236">风洞论文图 11、14</a></p>
+        </div>
+      </details>
+      <p class="observe"><strong>怎样核对</strong>用沿来流方向的速度分量识别回流，再检查车尾各分区的压力和沿来流方向的受力。</p>
+      <p class="stage-actions"><a href="report.md">查看完整报告与证据</a><a href="#overview">返回总览</a></p>
+    </article>
+
+    <section class="principles" id="calculation" aria-labelledby="calculation-title" tabindex="-1">
+      <h2 id="calculation-title">从一个网格单元算起</h2>
+      <p>研究对象是车周空气的连续流场。计算时，<strong>一个三维网格体单元</strong>就是用来列守恒关系的最小体积。速度、压力和湍流量由单元中心值表示。相邻单元通过公共面交换空气，贴着车身的边界小面用来累计受力。</p>
+      <figure class="detail-figure">
+        <img src="detail_02.png" width="1983" height="793" alt="两个蓝色小体积各有一个中心点，空气从左单元经过橙色共用面流进右单元。" loading="lazy">
+        <figcaption>控制体示意。两个圆点是单元中心，橙色面上的同一股流量对左单元是流出，对右单元是流入。</figcaption>
+      </figure>
+      <details class="mechanism">
+        <summary>展开质量与动量守恒公式</summary>
+        <div class="mechanism-body">
+          <p><strong>质量守恒。</strong> 面速度 <b>U</b><sub>f</sub> 在单元外法向 <b>n</b><sub>f</sub> 上的分量乘以面面积 <var>A</var><sub>f</sub>，就是穿过该面的体积流量。外流记正，流入记负。</p>
+          <p class="equation"><span><var>φ</var><sub>f</sub> = (<b>U</b><sub>f</sub> · <b>n</b><sub>f</sub>) <var>A</var><sub>f</sub></span><span>∑<sub>f</sub> <var>φ</var><sub>f</sub> = 0</span></p>
+          <p><strong>动量守恒。</strong> 一个体单元各面净携带出去的动量，在稳态下与各面压力和应力给这块空气的合力平衡。下面是对应的连续方程。</p>
+          <p class="equation"><span>ρ (<b>U</b> · ∇) <b>U</b> = −∇<var>P</var> + ∇ · <b>τ</b><sub>eff</sub></span></p>
+          <p>右侧的有效应力包括空气黏性和湍流传递动量的作用。本算例用 <var>k</var>–<var>ω</var> SST 估算湍流混合的贡献。<var>P</var> 表示以 Pa 为单位的压力，OpenFOAM 字段 <var>p</var> 是运动学压力。</p>
+        </div>
+      </details>
+      <details class="mechanism">
+        <summary>展开车身小面与整车风阻公式</summary>
+        <div class="mechanism-body">
+          <p>一个车身小面上，压力沿法向推，剪切沿表面拖。<b>n</b><sub>b,f</sub> 指向车身外侧，<b>e</b><sub>D</sub> 指向下游，把两种力投影到这个方向后按面积累加。</p>
+          <p class="equation"><span><var>D</var> = ∑<sub>f</sub> [−(<var>P</var><sub>f</sub> − <var>P</var><sub>ref</sub>) <b>n</b><sub>b,f</sub> + <b>τ</b><sub>w,f</sub>] · <b>e</b><sub>D</sub> <var>A</var><sub>f</sub></span></p>
+          <p>用来流动压 <var>q</var><sub>∞</sub> 和参考迎风面积 <var>A</var><sub>ref</sub> 归一化后，就得到风阻系数 <var>C</var><sub>D</sub>。</p>
+          <p class="equation"><span><var>q</var><sub>∞</sub> = ½ρ<var>U</var><sub>∞</sub>²</span><span><var>C</var><sub>D</sub> = <var>D</var> / (<var>q</var><sub>∞</sub><var>A</var><sub>ref</sub>)</span></p>
+        </div>
+      </details>
+      <p class="stage-actions"><a href="report.md">查看控制方程、符号和资料</a><a href="#overview">返回总览</a></p>
+    </section>
+  </main>
+</body>
+</html>

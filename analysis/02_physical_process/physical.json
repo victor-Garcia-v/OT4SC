@@ -1,0 +1,68 @@
+{
+  "summary": "稳态不可压缩 RANS + k-omega SST，采用有限体积法（FVM）与 SIMPLEC（consistent yes）压力-速度耦合迭代，21,303,139 单元、576 MPI 进程运行 200 步。",
+  "governing_equations": [
+    {
+      "name": "连续方程",
+      "expression": "sum_f phi_f = 0",
+      "meaning": "每个多面体控制体净通量守恒"
+    },
+    {
+      "name": "动量方程",
+      "expression": "fvm::div(phi, U) + turbulence->divDevReff(U) == -fvc::grad(p)",
+      "meaning": "UEqn.H 动量预测"
+    },
+    {
+      "name": "压力泊松方程",
+      "expression": "fvm::laplacian(rAtU(), p) == fvc::div(phiHbyA)",
+      "meaning": "pEqn.H GAMG 压力与通量校正"
+    }
+  ],
+  "discretization_methods": [
+    "有限体积法 (FVM, 多面体控制体)",
+    "SIMPLEC (consistent yes)",
+    "GAMG + symGaussSeidel",
+    "k-omega SST"
+  ],
+  "solvers": [
+    {
+      "field": "U, k, omega",
+      "solver": "smoothSolver",
+      "smoother": "symGaussSeidel",
+      "tolerance": "1e-4"
+    },
+    {
+      "field": "p",
+      "solver": "GAMG",
+      "smoother": "symGaussSeidel",
+      "tolerance": "1e-8",
+      "post_sweeps": 2
+    }
+  ],
+  "iteration_hierarchy": [
+    {
+      "level": "外层稳态循环",
+      "description": "while (simple.loop()) 执行 Time = 1..200（归档无提前收敛退出）"
+    },
+    {
+      "level": "单步内方程顺序",
+      "description": "Ux -> Uy -> Uz (smoothSolver) -> p (GAMG, 第1步45内迭代) -> omega -> k (smoothSolver)"
+    },
+    {
+      "level": "线性代数内核",
+      "description": "lduMatrix::Amul / Tmul / residual（非阻塞 halo 重叠本地 SpMV）"
+    }
+  ],
+  "phase_ids": [
+    "nose-stagnation",
+    "surface-flow",
+    "rear-separation",
+    "wake",
+    "alg-simplec-loop",
+    "alg-ldu-spmv"
+  ],
+  "evidence_ids": [
+    "ev-of-phys-report",
+    "ev-of-code-map",
+    "ev-drivaer-ref-readme"
+  ]
+}

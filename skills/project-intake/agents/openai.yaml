@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目接入、路径治理与赛题规则"
+  short_description: "初始化统一根路径 project.config.json、锁定不可变原生基线并解析赛题规则。"
+  default_prompt: "使用 $project-intake 初始化 SciSim-Opt 工作区配置、锁定原生基线并生成 PROBLEM_RULES.md。"

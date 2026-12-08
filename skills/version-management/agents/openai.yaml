@@ -1,0 +1,4 @@
+interface:
+  display_name: "只读对象库不可变版本与五维对比"
+  short_description: "基于 0o444 只读对象库与 Git Worktree 实现不可变快照、分叉、恢复与五维对比。"
+  default_prompt: "使用 $version-management 创建不可变版本快照、查看演化树、执行非破坏性恢复分叉或五维对比。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "SciSim-Opt 全链路工作台编排"
+  short_description: "统筹 Schema v2.0 校验、内容哈希增量渲染 12 视图工作台与本地受控服务。"
+  default_prompt: "使用 $workbench-workflow 校验合并 analysis.json，增量渲染 12 视图统一工作台或启动本地受控服务。"
