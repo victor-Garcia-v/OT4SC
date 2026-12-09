@@ -826,7 +826,7 @@
       "immutable": true,
       "parent_version_id": null,
       "description": "原始未修改科学计算程序基线（只读保护）。",
-      "created_at": "2026-12-08T13:28:05Z",
+      "created_at": "2026-12-09T08:40:58Z",
       "evidence_ids": []
     },
     {
@@ -834,14 +834,14 @@
       "role": "native",
       "path": "versions/native/V0-drivaer-native",
       "snapshot_dir": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\versions\\native\\V0-drivaer-native",
-      "source_revision": "a0d7201e4e9a94c053a81a7a577c99c894073828",
-      "git_commit": "a0d7201e4e9a94c053a81a7a577c99c894073828",
+      "source_revision": "006b848def5377cad7f868065816d1a99561dd14",
+      "git_commit": "006b848def5377cad7f868065816d1a99561dd14",
       "git_branch": "main",
       "patch_path": "versions/native/V0-drivaer-native/changes.patch",
       "immutable": true,
       "parent_version_id": null,
       "description": "OpenFOAM v2606 DrivAer 固定提交基线（95f0c8fd，0o444 只读对象库不可变快照）",
-      "created_at": "2026-12-08T13:28:05Z",
+      "created_at": "2026-12-09T08:40:59Z",
       "user_decision": "pending",
       "integrity_status": "verified",
       "snapshots": {
@@ -897,8 +897,8 @@
       "experiment_ids": [],
       "measured_results": [],
       "evidence_ids": [],
-      "created_at": "2026-12-08T13:28:05Z",
-      "updated_at": "2026-12-08T13:28:05Z",
+      "created_at": "2026-12-09T08:40:59Z",
+      "updated_at": "2026-12-09T08:40:59Z",
       "notes": ""
     },
     {
@@ -936,8 +936,8 @@
       "experiment_ids": [],
       "measured_results": [],
       "evidence_ids": [],
-      "created_at": "2026-12-08T13:28:05Z",
-      "updated_at": "2026-12-08T13:28:05Z",
+      "created_at": "2026-12-09T08:40:59Z",
+      "updated_at": "2026-12-09T08:40:59Z",
       "notes": ""
     },
     {
@@ -977,8 +977,8 @@
       "experiment_ids": [],
       "measured_results": [],
       "evidence_ids": [],
-      "created_at": "2026-12-08T13:28:05Z",
-      "updated_at": "2026-12-08T13:28:05Z",
+      "created_at": "2026-12-09T08:40:59Z",
+      "updated_at": "2026-12-09T08:40:59Z",
       "notes": ""
     }
   ],
@@ -986,57 +986,57 @@
     "intake": {
       "status": "unverified",
       "summary": "工作区已初始化，待核对源码版本、构建命令与赛题规则。",
-      "updated_at": "2026-12-08T13:28:05Z"
+      "updated_at": "2026-12-09T08:40:58Z"
     },
     "background": {
       "status": "source_confirmed",
       "summary": "已完成 01 科学背景报告、三步概念分镜图与文献溯源（可配置联网渠道已启用）。",
-      "updated_at": "2026-12-08T13:28:05Z"
+      "updated_at": "2026-12-09T08:40:59Z"
     },
     "hardware_research": {
       "status": "unverified",
       "summary": "已知目标环境使用 576 MPI 进程与 HBM 绑定，具体芯片官方峰值规格待确认。",
-      "updated_at": "2026-12-08T13:28:05Z"
+      "updated_at": "2026-12-09T08:40:59Z"
     },
     "hardware_probing": {
       "status": "not_probed",
       "summary": "尚未在目标计算节点探测硬件与实测微基准（严格保持 null）。",
-      "updated_at": "2026-12-08T13:28:05Z"
+      "updated_at": "2026-12-09T08:40:59Z"
     },
     "numerical_method": {
       "status": "source_confirmed",
       "summary": "稳态不可压缩 RANS + k-omega SST，采用有限体积法（FVM）与 SIMPLEC（consistent yes）压力-速度耦合迭代，21,303,139 单元、576 MPI 进程运行 200 步。",
-      "updated_at": "2026-12-08T13:28:05Z"
+      "updated_at": "2026-12-09T08:40:59Z"
     },
     "code_map": {
       "status": "source_confirmed",
       "summary": "已静态扫描 21 个源文件（语言: cpp；适配器: regex-fallback），识别 10 个代码节点与 0 条静态调用边。",
-      "updated_at": "2026-12-08T13:28:05Z"
+      "updated_at": "2026-12-09T08:40:59Z"
     },
     "execution_trace": {
       "status": "not_probed",
       "summary": "尚未执行程序运行与阶段计时。",
-      "updated_at": "2026-12-08T13:28:05Z"
+      "updated_at": "2026-12-09T08:40:58Z"
     },
     "dataflow": {
       "status": "source_confirmed",
       "summary": "已识别 U/p/phi 与 LDU 矩阵对象及非阻塞 halo 通信边界；插桩与硬件实测流量均保持 null。",
-      "updated_at": "2026-12-08T13:28:05Z"
+      "updated_at": "2026-12-09T08:40:59Z"
     },
     "performance": {
       "status": "not_probed",
       "summary": "识别 0 项实测热点，诊断 0 项瓶颈。",
-      "updated_at": "2026-12-08T13:28:05Z"
+      "updated_at": "2026-12-09T08:40:59Z"
     },
     "roofline": {
       "status": "insufficient_data",
       "summary": "缺少硬件实测峰值算力或实测内存带宽；缺少程序实测浮点性能或实测数据流量（算术强度），不生成 Roofline 实测性能点",
-      "updated_at": "2026-12-08T13:28:05Z"
+      "updated_at": "2026-12-09T08:40:59Z"
     },
     "optimization": {
       "status": "not_probed",
       "summary": "尚未开展受控优化实验。",
-      "updated_at": "2026-12-08T13:28:05Z"
+      "updated_at": "2026-12-09T08:40:58Z"
     }
   },
   "background": {
@@ -1460,6 +1460,137 @@
     "stage_images": {
       "rear-separation": "02_physical_process/detail_01.png",
       "min-unit": "02_physical_process/detail_02.png"
+    },
+    "case_setup": {
+      "application": "simpleFoam (OpenFOAM v2606)",
+      "turbulence_model": "kOmegaSST",
+      "u_inf_mps": 38.889,
+      "nu_m2ps": 1.507e-05,
+      "l_ref_m": 2.78618,
+      "a_ref_m2": 2.17,
+      "reynolds_number": 7189897,
+      "cells": 21303139,
+      "mpi_ranks": 576,
+      "decomposition_method": "scotch",
+      "cells_per_rank_avg": 36985,
+      "end_time": 200,
+      "velocity_damping_umax_mps": 300,
+      "boundaries": [
+        {
+          "patch": "inlet",
+          "type": "固定来流速度",
+          "value": "U = (38.889 0 0) m/s"
+        },
+        {
+          "patch": "outlet",
+          "type": "固定参考压力",
+          "value": "p = 0 m²/s²"
+        },
+        {
+          "patch": "ground",
+          "type": "滑移地面 (slip)",
+          "value": "-"
+        },
+        {
+          "patch": "freestream",
+          "type": "对称/远场 (symmetry)",
+          "value": "-"
+        },
+        {
+          "patch": "Body.* / Wheel.* / Mirror.* …",
+          "type": "无滑移壁面 (noSlip)",
+          "value": "力系数积分面"
+        }
+      ],
+      "schemes": {
+        "ddt": "steadyState",
+        "grad(U)": "cellLimited Gauss linear 1",
+        "div(phi,U)": "bounded Gauss linearUpwindV grad(U)",
+        "div(phi,k|omega)": "bounded Gauss upwind",
+        "laplacian": "Gauss linear corrected"
+      },
+      "relaxation": {
+        "U": 0.9,
+        "k": 0.6,
+        "omega": 0.6
+      },
+      "simple": {
+        "consistent": true,
+        "nNonOrthogonalCorrectors": 0
+      },
+      "equation_sequence": [
+        {
+          "field": "Ux",
+          "solver": "smoothSolver",
+          "smoother": "symGaussSeidel",
+          "tolerance": "1e-4",
+          "relax": 0.9,
+          "source_ref": "src-of-ueqn",
+          "line": 21,
+          "phase": "动量预测"
+        },
+        {
+          "field": "Uy",
+          "solver": "smoothSolver",
+          "smoother": "symGaussSeidel",
+          "tolerance": "1e-4",
+          "relax": 0.9,
+          "source_ref": "src-of-ueqn",
+          "line": 21,
+          "phase": "动量预测"
+        },
+        {
+          "field": "Uz",
+          "solver": "smoothSolver",
+          "smoother": "symGaussSeidel",
+          "tolerance": "1e-4",
+          "relax": 0.9,
+          "source_ref": "src-of-ueqn",
+          "line": 21,
+          "phase": "动量预测"
+        },
+        {
+          "field": "p",
+          "solver": "GAMG",
+          "smoother": "symGaussSeidel",
+          "tolerance": "1e-8",
+          "relax": null,
+          "source_ref": "src-of-peqn",
+          "line": 33,
+          "phase": "压力校正 + 通量/速度修正"
+        },
+        {
+          "field": "omega",
+          "solver": "smoothSolver",
+          "smoother": "symGaussSeidel",
+          "tolerance": "1e-4",
+          "relax": 0.6,
+          "source_ref": "src-of-simplefoam-loop",
+          "line": 117,
+          "phase": "SST 湍流更新"
+        },
+        {
+          "field": "k",
+          "solver": "smoothSolver",
+          "smoother": "symGaussSeidel",
+          "tolerance": "1e-4",
+          "relax": 0.6,
+          "source_ref": "src-of-simplefoam-loop",
+          "line": 117,
+          "phase": "SST 湍流更新"
+        }
+      ],
+      "first_step_p_inner_iterations": 45,
+      "residual_history": null,
+      "residual_history_status": "not_probed",
+      "residual_history_note": "归档仅保留每步求解顺序与第 1 步压力 45 次内迭代；逐步残差需在目标机由 solverInfo 函数对象输出后导入。",
+      "evidence_locators": [
+        "example/openfoam/reference/system/include/caseDefinition",
+        "example/openfoam/reference/system/fvSolution",
+        "example/openfoam/reference/system/fvSchemes",
+        "example/openfoam/reference/system/controlDict",
+        "example/openfoam/reference/README.md"
+      ]
     }
   },
   "visual_canvas": {

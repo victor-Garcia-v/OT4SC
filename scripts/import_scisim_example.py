@@ -48,6 +48,64 @@ def _unlock_and_remove(path):
         p.unlink()
 
 
+def _drivaer_case_setup():
+    """Real DrivAer case parameters transcribed from example/openfoam/reference/system/* and reference/README.md.
+
+    Residual history is NOT archived in this repository, so it stays not_probed (no fabricated curve).
+    """
+    u_inf, l_ref, nu = 38.889, 2.78618, 1.507e-05
+    return {
+        "application": "simpleFoam (OpenFOAM v2606)",
+        "turbulence_model": "kOmegaSST",
+        "u_inf_mps": u_inf,
+        "nu_m2ps": nu,
+        "l_ref_m": l_ref,
+        "a_ref_m2": 2.17,
+        "reynolds_number": round(u_inf * l_ref / nu),
+        "cells": 21303139,
+        "mpi_ranks": 576,
+        "decomposition_method": "scotch",
+        "cells_per_rank_avg": round(21303139 / 576),
+        "end_time": 200,
+        "velocity_damping_umax_mps": 300,
+        "boundaries": [
+            {"patch": "inlet", "type": "固定来流速度", "value": "U = (38.889 0 0) m/s"},
+            {"patch": "outlet", "type": "固定参考压力", "value": "p = 0 m²/s²"},
+            {"patch": "ground", "type": "滑移地面 (slip)", "value": "-"},
+            {"patch": "freestream", "type": "对称/远场 (symmetry)", "value": "-"},
+            {"patch": "Body.* / Wheel.* / Mirror.* …", "type": "无滑移壁面 (noSlip)", "value": "力系数积分面"},
+        ],
+        "schemes": {
+            "ddt": "steadyState",
+            "grad(U)": "cellLimited Gauss linear 1",
+            "div(phi,U)": "bounded Gauss linearUpwindV grad(U)",
+            "div(phi,k|omega)": "bounded Gauss upwind",
+            "laplacian": "Gauss linear corrected",
+        },
+        "relaxation": {"U": 0.9, "k": 0.6, "omega": 0.6},
+        "simple": {"consistent": True, "nNonOrthogonalCorrectors": 0},
+        "equation_sequence": [
+            {"field": "Ux", "solver": "smoothSolver", "smoother": "symGaussSeidel", "tolerance": "1e-4", "relax": 0.9, "source_ref": "src-of-ueqn", "line": 21, "phase": "动量预测"},
+            {"field": "Uy", "solver": "smoothSolver", "smoother": "symGaussSeidel", "tolerance": "1e-4", "relax": 0.9, "source_ref": "src-of-ueqn", "line": 21, "phase": "动量预测"},
+            {"field": "Uz", "solver": "smoothSolver", "smoother": "symGaussSeidel", "tolerance": "1e-4", "relax": 0.9, "source_ref": "src-of-ueqn", "line": 21, "phase": "动量预测"},
+            {"field": "p", "solver": "GAMG", "smoother": "symGaussSeidel", "tolerance": "1e-8", "relax": None, "source_ref": "src-of-peqn", "line": 33, "phase": "压力校正 + 通量/速度修正"},
+            {"field": "omega", "solver": "smoothSolver", "smoother": "symGaussSeidel", "tolerance": "1e-4", "relax": 0.6, "source_ref": "src-of-simplefoam-loop", "line": 117, "phase": "SST 湍流更新"},
+            {"field": "k", "solver": "smoothSolver", "smoother": "symGaussSeidel", "tolerance": "1e-4", "relax": 0.6, "source_ref": "src-of-simplefoam-loop", "line": 117, "phase": "SST 湍流更新"},
+        ],
+        "first_step_p_inner_iterations": 45,
+        "residual_history": None,
+        "residual_history_status": "not_probed",
+        "residual_history_note": "归档仅保留每步求解顺序与第 1 步压力 45 次内迭代；逐步残差需在目标机由 solverInfo 函数对象输出后导入。",
+        "evidence_locators": [
+            "example/openfoam/reference/system/include/caseDefinition",
+            "example/openfoam/reference/system/fvSolution",
+            "example/openfoam/reference/system/fvSchemes",
+            "example/openfoam/reference/system/controlDict",
+            "example/openfoam/reference/README.md",
+        ],
+    }
+
+
 def build_drivaer_workbench(repo_root=None, include_snapshot=True):
     """Assemble honest Schema v2.0 analysis.json + polygon visual_canvas + 12-view Workbench for example/openfoam."""
     repo = Path(repo_root).resolve() if repo_root else ROOT
@@ -592,6 +650,7 @@ def build_drivaer_workbench(repo_root=None, include_snapshot=True):
                 "rear-separation": "02_physical_process/detail_01.png",
                 "min-unit": "02_physical_process/detail_02.png",
             },
+            "case_setup": _drivaer_case_setup(),
         },
         "gaps": [
             {

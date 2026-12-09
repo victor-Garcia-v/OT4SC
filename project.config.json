@@ -1,7 +1,7 @@
 {
   "config_version": "1.0",
   "project_name": "OpenFOAM DrivAer 21M 外部绕流求解器",
-  "updated_at": "2026-12-08T13:28:05Z",
+  "updated_at": "2026-12-09T08:40:58Z",
   "paths": {
     "project_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt",
     "source_root": "E:\\Users\\hs\\Documents\\ChatGPT\\科学计算SKILL搭建\\SciSim-Opt\\example\\openfoam\\simpleFoam-submission",

@@ -35,6 +35,40 @@ def _validate_render_input(data):
             raise ValueError(f"Expected list for top-level field: {key}")
 
 
+def _optimized_raster_bytes(resolved, mime, max_width=1680, min_bytes=700_000):
+    """Downscale/re-encode large PNG/JPEG illustrations so the single-file workbench stays fast to open.
+
+    Keeps aspect ratio (polygon hotspot coordinates are relative, so they remain exact). Falls back to raw bytes
+    when Pillow is unavailable or the image is already small. SVG is never touched.
+    """
+    raw = resolved.read_bytes()
+    if mime not in ("image/png", "image/jpeg") or len(raw) < min_bytes:
+        return raw, mime
+    try:
+        from io import BytesIO
+        from PIL import Image
+    except ImportError:
+        return raw, mime
+    try:
+        with Image.open(BytesIO(raw)) as im:
+            im.load()
+            has_alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
+            if im.width > max_width:
+                h = round(im.height * max_width / im.width)
+                im = im.resize((max_width, h), Image.LANCZOS)
+            out = BytesIO()
+            if has_alpha:
+                im.save(out, format="PNG", optimize=True)
+                new_mime = "image/png"
+            else:
+                im.convert("RGB").save(out, format="JPEG", quality=86, optimize=True, progressive=True)
+                new_mime = "image/jpeg"
+            data = out.getvalue()
+            return (data, new_mime) if len(data) < len(raw) else (raw, mime)
+    except (OSError, ValueError):
+        return raw, mime
+
+
 def _embed_image_path(rel_path, asset_roots, max_bytes=8_000_000):
     if not rel_path:
         return None
@@ -49,8 +83,9 @@ def _embed_image_path(rel_path, asset_roots, max_bytes=8_000_000):
             if not mime or not resolved.is_file() or resolved.stat().st_size > max_bytes:
                 last_err = f"Unsupported or oversized image: {rel_path}"
                 continue
-            encoded = base64.b64encode(resolved.read_bytes()).decode("ascii")
-            return {"state": "embedded", "data_uri": f"data:{mime};base64,{encoded}", "path": rel_path}
+            data, out_mime = _optimized_raster_bytes(resolved, mime)
+            encoded = base64.b64encode(data).decode("ascii")
+            return {"state": "embedded", "data_uri": f"data:{out_mime};base64,{encoded}", "path": rel_path}
         except (OSError, ValueError) as exc:
             last_err = str(exc)
     return {"state": "unavailable", "error": last_err or f"Image unavailable: {rel_path}"}
@@ -86,8 +121,11 @@ def _collect_version_snapshots(data):
     return snaps
 
 
+RENDER_CACHE_VERSION = "v3-optimized-raster"
+
+
 def _fingerprint(obj):
-    raw = json.dumps(obj, sort_keys=True, ensure_ascii=True, default=str).encode("utf-8")
+    raw = json.dumps({"__v": RENDER_CACHE_VERSION, "obj": obj}, sort_keys=True, ensure_ascii=True, default=str).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -362,74 +400,87 @@ TEMPLATE = r'''<!doctype html>
 <style>
 :root{
   color-scheme:light;
-  --paper:#f7f5ef;
+  --paper:#f3f1ec;
   --surface:#ffffff;
-  --surface-soft:#fbfaf6;
-  --ink:#1a2830;
-  --muted:#5a6a72;
-  --line:#e3e5de;
-  --line-strong:#cfd5cd;
-  --brand:#1c4e6b;
-  --brand-dark:#123449;
-  --brand-pale:#eaf2f6;
+  --surface-soft:#faf9f6;
+  --ink:#16242c;
+  --muted:#5d6b73;
+  --line:#e4e3dd;
+  --line-strong:#d0d4cd;
+  --brand:#1b5a7a;
+  --brand-dark:#0f3448;
+  --brand-pale:#e8f1f6;
+  --accent:#d9822b;
   --amber:#c97824;
   --amber-pale:#fdf3e7;
   --green:#1f6a3e;
   --green-pale:#e6f4ec;
   --red:#9b262a;
   --red-pale:#fbecec;
-  --highlight:rgba(28,78,107,0.18);
-  --shadow-sm:0 1px 3px rgba(18,52,73,0.06);
-  --shadow-md:0 8px 28px rgba(18,52,73,0.10);
-  --shadow-drawer:-8px 0 32px rgba(18,52,73,0.16);
-  --sans:system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --highlight:rgba(27,90,122,0.20);
+  --shadow-sm:0 1px 2px rgba(15,52,72,0.05),0 2px 8px rgba(15,52,72,0.04);
+  --shadow-md:0 10px 30px rgba(15,52,72,0.10);
+  --shadow-drawer:-10px 0 40px rgba(15,52,72,0.18);
+  --radius:16px;
+  --sans:"Inter","PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
   --serif:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;
-  --mono:ui-monospace,SFMono-Regular,Consolas,"Courier New",monospace;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Consolas,monospace;
 }
 *,*::before,*::after{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);font:14.5px/1.68 var(--sans);-webkit-font-smoothing:antialiased}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:radial-gradient(1200px 600px at 85% -10%,#e3edf2 0%,rgba(227,237,242,0) 60%),var(--paper);color:var(--ink);font:14.5px/1.7 var(--sans);-webkit-font-smoothing:antialiased}
+::selection{background:#cfe3ee}
 
-/* Top Bar */
-header{position:sticky;top:0;z-index:30;background:linear-gradient(135deg,#123449 0%,#1c4e6b 100%);color:#fff;padding:13px 24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 2px 10px rgba(12,34,48,0.16)}
-header h1{margin:0;font-size:18px;font-family:var(--serif);font-weight:700;letter-spacing:.01em}
-header .sub{font-size:12px;color:#c3dae8;margin-top:2px}
+/* Top Bar — light glass header with brand mark */
+header{position:sticky;top:0;z-index:30;background:rgba(255,255,255,0.82);backdrop-filter:saturate(1.4) blur(12px);-webkit-backdrop-filter:saturate(1.4) blur(12px);color:var(--ink);padding:12px 28px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line)}
+.brand-wrap{display:flex;align-items:center;gap:12px;min-width:0}
+.brand-mark{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:linear-gradient(140deg,#0f3448 0%,#1b5a7a 55%,#2f86a8 100%);color:#fff;font:700 16px/1 var(--serif);box-shadow:0 4px 12px rgba(27,90,122,0.28);flex:none}
+header h1{margin:0;font-size:17px;font-family:var(--serif);font-weight:700;letter-spacing:.01em;color:var(--brand-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .sub{font-size:12px;color:var(--muted);margin-top:1px}
 .global-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px}
-.global-bar label{display:inline-flex;align-items:center;gap:5px;color:#d6e7f2}
-.global-bar select{background:rgba(255,255,255,0.12);color:#fff;border:1px solid rgba(255,255,255,0.28);border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
-.global-bar select option{color:var(--ink);background:#fff}
+.global-bar label{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.global-bar select{background:var(--surface-soft);color:var(--ink);border:1px solid var(--line-strong);border-radius:9px;padding:6px 10px;font-size:12px;cursor:pointer}
 
 /* Spacious 2-column Layout: Clean Left Rail + Wide Editorial Stage (Detail slides over on click!) */
-.shell{display:grid;grid-template-columns:208px minmax(0,1fr);gap:22px;padding:22px 26px 40px;max-width:1380px;width:100%;margin:0 auto;flex:1;align-items:start}
-nav#sidebar{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 10px;position:sticky;top:76px;box-shadow:var(--shadow-sm)}
-.nav-group{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--muted);padding:10px 10px 4px;text-transform:uppercase}
-.nav-btn{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 11px;margin:2px 0;border:none;border-radius:8px;background:transparent;color:var(--ink);font-size:13.5px;cursor:pointer;transition:background .15s,color .15s}
-.nav-btn .nav-num{font:11px/1 var(--mono);color:var(--muted);min-width:18px}
+.shell{display:grid;grid-template-columns:216px minmax(0,1fr);gap:26px;padding:26px 28px 48px;max-width:1440px;width:100%;margin:0 auto;flex:1;align-items:start}
+nav#sidebar{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 10px 14px;position:sticky;top:84px;box-shadow:var(--shadow-sm)}
+.nav-group{font-size:10.5px;font-weight:700;letter-spacing:.12em;color:#8a979e;padding:12px 12px 5px;text-transform:uppercase}
+.nav-btn{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;margin:2px 0;border:none;border-radius:10px;background:transparent;color:var(--ink);font-size:13.5px;cursor:pointer;transition:background .15s,color .15s}
+.nav-btn .nav-num{display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:#f0f1ed;font:600 10.5px/1 var(--mono);color:var(--muted);flex:none}
 .nav-btn:hover{background:var(--brand-pale);color:var(--brand-dark)}
-.nav-btn.active{background:var(--brand);color:#fff;font-weight:600;box-shadow:0 2px 6px rgba(28,78,107,0.22)}
-.nav-btn.active .nav-num{color:rgba(255,255,255,0.78)}
+.nav-btn.active{background:var(--brand-pale);color:var(--brand-dark);font-weight:650}
+.nav-btn.active .nav-num{background:var(--brand);color:#fff}
 
 main#main-views{min-width:0}
-.view-page{display:none;animation:fadeIn .18s ease}
+.view-page{display:none;animation:fadeIn .22s ease}
 .view-page.active{display:block}
-@keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
 /* Editorial Typography & Cards */
-.page-head{margin-bottom:18px}
-.page-kicker{font-size:11.5px;font-weight:700;letter-spacing:.08em;color:var(--brand);text-transform:uppercase;margin-bottom:4px}
-h2{margin:0 0 6px;font-size:24px;line-height:1.25;color:var(--brand-dark);font-family:var(--serif)}
+.page-head{margin:2px 0 20px;padding:0 2px}
+.page-kicker{display:inline-flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--brand);text-transform:uppercase;margin-bottom:6px}
+.page-kicker::before{content:"";width:18px;height:2px;border-radius:2px;background:var(--accent)}
+h2{margin:0 0 6px;font-size:27px;line-height:1.25;color:var(--brand-dark);font-family:var(--serif);letter-spacing:.01em}
 h3{margin:18px 0 10px;font-size:16px;color:var(--brand-dark)}
-p{margin:0 0 10px;line-height:1.72}
+p{margin:0 0 10px;line-height:1.75}
 .muted{color:var(--muted);font-size:13px}
 .warning{color:var(--amber);font-size:13px}
-.surface-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 24px;box-shadow:var(--shadow-sm);margin-bottom:16px}
+.surface-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:22px 24px;box-shadow:var(--shadow-sm);margin-bottom:16px}
 
 /* Segmented Sub-Tabs (Progressive Disclosure — Click to Switch!) */
 .sub-tabs,.stage-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px}
-.tab-pill{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;transition:all .15s}
-.tab-pill .pill-idx{font:11px/1 var(--mono);color:var(--brand);opacity:.8}
+.tab-pill{display:inline-flex;align-items:center;gap:7px;padding:8px 15px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;transition:all .15s}
+.tab-pill .pill-idx{font:600 10.5px/1 var(--mono);color:var(--brand);opacity:.85}
 .tab-pill:hover{border-color:var(--brand);background:var(--brand-pale);color:var(--brand-dark)}
-.tab-pill.active{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600;box-shadow:0 2px 8px rgba(28,78,107,0.22)}
-.tab-pill.active .pill-idx{color:rgba(255,255,255,0.85)}
+.tab-pill.active{background:var(--brand-dark);border-color:var(--brand-dark);color:#fff;font-weight:600;box-shadow:0 4px 12px rgba(15,52,72,0.22)}
+.tab-pill.active .pill-idx{color:#ffd9b0}
+
+/* Segmented view switcher (Physical module: 机理总览 / 3D 分析过程 / 物理迭代过程) */
+.seg-switch{display:inline-flex;gap:4px;padding:5px;background:#e9ebe6;border-radius:14px;margin:0 0 18px;flex-wrap:wrap}
+.seg-switch button{display:inline-flex;align-items:center;gap:8px;border:none;background:transparent;padding:9px 16px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer;transition:all .15s}
+.seg-switch button .seg-ico{display:grid;place-items:center;width:22px;height:22px;border-radius:7px;background:rgba(255,255,255,0.7);font:700 10.5px/1 var(--mono);color:var(--brand)}
+.seg-switch button:hover{color:var(--brand-dark)}
+.seg-switch button.active{background:#fff;color:var(--brand-dark);box-shadow:0 2px 8px rgba(15,52,72,0.12)}
+.seg-switch button.active .seg-ico{background:var(--brand);color:#fff}
 
 /* Clean Clickable Cards Grid */
 .card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:12px 0 16px}
@@ -526,6 +577,93 @@ code{display:block;font-family:var(--mono)}
 .line{display:block;padding:0 4px}
 .highlight{background:#ffedaa;color:#1b1b1b;border-radius:2px}
 
+/* Overview hero banner (raster <img> background) & thumbnail module cards */
+.ov-hero{position:relative;border-radius:20px;overflow:hidden;min-height:250px;margin:0 0 20px;background:#0f3448;box-shadow:var(--shadow-md)}
+.ov-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.9}
+.ov-hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(9,30,43,0.92) 0%,rgba(9,30,43,0.72) 42%,rgba(9,30,43,0.05) 78%)}
+.ov-hero-body{position:relative;z-index:1;padding:34px 36px;max-width:560px;color:#fff}
+.ov-hero-body .page-kicker{color:#ffd9b0}
+.ov-hero-body h2{color:#fff;font-size:30px}
+.ov-hero-body p{color:#d5e4ec;font-size:14px}
+.ov-hero-stats{display:flex;flex-wrap:wrap;gap:22px;margin-top:16px}
+.ov-hero-stats div{display:flex;flex-direction:column}
+.ov-hero-stats b{font:700 22px/1.1 var(--serif);color:#fff}
+.ov-hero-stats span{font-size:11.5px;color:#a9c4d3;letter-spacing:.04em}
+.module-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin:6px 0 18px}
+.module-card{display:flex;flex-direction:column;text-align:left;padding:0;overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);cursor:pointer;box-shadow:var(--shadow-sm);transition:transform .16s,box-shadow .16s,border-color .16s}
+.module-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-md);border-color:#b9cdd8}
+.module-thumb{position:relative;height:132px;background:linear-gradient(140deg,#e8f1f6,#f6efe4);overflow:hidden}
+.module-thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .4s}
+.module-card:hover .module-thumb img{transform:scale(1.04)}
+.module-thumb .thumb-idx{position:absolute;left:12px;top:12px;font:700 11px/1 var(--mono);background:rgba(255,255,255,0.92);color:var(--brand-dark);padding:5px 8px;border-radius:7px}
+.module-thumb .thumb-glyph{position:absolute;inset:0;display:grid;place-items:center;font:700 34px/1 var(--serif);color:rgba(27,90,122,0.32)}
+.module-body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
+.module-body .card-title{font-size:15px;font-weight:650;color:var(--brand-dark)}
+.module-body .card-desc{font-size:12.8px;color:var(--muted);line-height:1.55}
+.module-body .card-foot{margin-top:auto;padding-top:8px;display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--brand)}
+
+/* 3D analysis process viewer (HTML5 canvas, zero SVG) */
+.viz-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+.viz-stage{position:relative;background:radial-gradient(900px 420px at 50% 0%,#1d4a63 0%,#0d2433 70%);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow-md)}
+.viz-stage canvas{display:block;width:100%;height:470px;cursor:grab;touch-action:none}
+.viz-stage canvas:active{cursor:grabbing}
+.viz-badge{position:absolute;left:14px;top:12px;font-size:11.5px;color:#cfe3ee;background:rgba(8,26,37,0.55);border:1px solid rgba(255,255,255,0.14);padding:5px 10px;border-radius:999px;backdrop-filter:blur(4px)}
+.viz-tools{position:absolute;right:12px;top:10px;display:flex;gap:6px}
+.viz-tools button{font-size:12px;padding:5px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.22);background:rgba(8,26,37,0.55);color:#e4f0f6;cursor:pointer}
+.viz-tools button:hover,.viz-tools button.on{background:rgba(255,255,255,0.18)}
+.viz-legend{position:absolute;left:14px;bottom:12px;display:flex;align-items:center;gap:8px;font-size:11px;color:#cfe3ee;background:rgba(8,26,37,0.55);padding:6px 10px;border-radius:10px}
+.viz-legend i{display:block;width:120px;height:8px;border-radius:4px}
+.viz-hint{position:absolute;right:14px;bottom:12px;font-size:11px;color:#9fbccc}
+.step-rail{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0 0}
+.step-chip{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);cursor:pointer;transition:all .15s;position:relative;overflow:hidden}
+.step-chip .sc-n{font:700 10.5px/1 var(--mono);color:var(--accent)}
+.step-chip .sc-t{font-size:13px;font-weight:650;color:var(--brand-dark);line-height:1.3}
+.step-chip:hover{border-color:var(--brand)}
+.step-chip.active{background:var(--brand-dark);border-color:var(--brand-dark)}
+.step-chip.active .sc-t{color:#fff}
+.step-chip.active .sc-n{color:#ffd9b0}
+.step-chip .sc-bar{position:absolute;left:0;bottom:0;height:3px;background:var(--accent);width:0}
+.viz-panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 18px 16px;box-shadow:var(--shadow-sm)}
+.viz-panel h4{margin:2px 0 6px;font:700 17px/1.35 var(--serif);color:var(--brand-dark)}
+.viz-panel .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:12px 0;font-size:12.8px}
+.viz-panel .kv dt{color:var(--muted)}
+.viz-panel .kv dd{margin:0;font-weight:600;color:var(--ink);font-family:var(--mono);font-size:12.3px;overflow-wrap:anywhere}
+.honest-note{font-size:11.8px;color:#7a5a2b;background:var(--amber-pale);border:1px solid #f1dcc0;border-radius:10px;padding:8px 10px;margin-top:10px;line-height:1.55}
+
+/* Physical iteration process view */
+.iter-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:0 0 14px}
+.iter-kpis .kpi-card{padding:12px 14px}
+.iter-player{display:flex;flex-wrap:wrap;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 16px;box-shadow:var(--shadow-sm);margin-bottom:14px}
+.iter-player input[type=range]{flex:1;min-width:200px;accent-color:var(--brand);padding:0;border:none}
+.iter-step-lbl{font:700 15px/1 var(--mono);color:var(--brand-dark);min-width:118px}
+.pipe{display:flex;align-items:stretch;gap:0;overflow-x:auto;padding:4px 2px 8px;margin:0 0 14px}
+.pipe-node{flex:1;min-width:104px;display:flex;flex-direction:column;gap:3px;text-align:left;padding:11px 12px;border:1px solid var(--line);background:var(--surface);border-radius:12px;cursor:pointer;transition:all .18s;position:relative}
+.pipe-node .pn-f{font:700 16px/1.1 var(--mono);color:var(--brand-dark)}
+.pipe-node .pn-s{font-size:11.5px;color:var(--muted);line-height:1.35}
+.pipe-node .pn-p{font-size:10.5px;color:var(--accent);font-weight:700;letter-spacing:.04em}
+.pipe-node:hover{border-color:var(--brand)}
+.pipe-node.done{background:#f3f8fa;border-color:#cfe0e8}
+.pipe-node.run{background:var(--brand-dark);border-color:var(--brand-dark);box-shadow:0 6px 18px rgba(15,52,72,0.28);transform:translateY(-2px)}
+.pipe-node.run .pn-f,.pipe-node.run .pn-s{color:#fff}
+.pipe-node.run .pn-p{color:#ffd9b0}
+.pipe-arrow{flex:none;align-self:center;width:18px;text-align:center;color:#a8b5bc;font-size:14px}
+.iter-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
+.flow-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px;box-shadow:var(--shadow-sm)}
+.flow-card canvas{display:block;width:100%;height:300px;border-radius:12px;background:#0f2a3a}
+.flow-card .flow-cap{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted);margin-top:8px}
+.nest{display:flex;flex-direction:column;gap:0}
+.nest-lvl{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);cursor:pointer;transition:all .15s}
+.nest-lvl:hover{border-color:var(--brand);background:var(--brand-pale)}
+.nest-lvl .nl-h{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:650;color:var(--brand-dark)}
+.nest-lvl .nl-h span:last-child{font:600 11.5px/1.6 var(--mono);color:var(--accent);white-space:nowrap}
+.nest-lvl .nl-d{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.5}
+.nest-lvl.l1{margin-left:0}.nest-lvl.l2{margin-left:16px}.nest-lvl.l3{margin-left:32px}.nest-lvl.l4{margin-left:48px}
+.nest-join{height:10px;margin-left:22px;border-left:2px dashed #c9d5db}
+.resid-card canvas{display:block;width:100%;height:200px}
+
+@media(max-width:1180px){.viz-layout,.iter-grid{grid-template-columns:1fr}.step-rail{grid-template-columns:repeat(3,1fr)}}
+.viz-layout>*,.iter-grid>*{min-width:0}
+.viz-stage canvas,.flow-card canvas,.resid-card canvas{max-width:100%}
 @media(max-width:960px){
   .shell{grid-template-columns:1fr;padding:14px}
   nav#sidebar{position:static;display:flex;flex-wrap:wrap;gap:4px;padding:8px}
@@ -542,7 +680,7 @@ code{display:block;font-family:var(--mono)}
 </head>
 <body>
 <header>
-  <div><h1 id="title">SciSim-Opt Workbench</h1><div class="sub" id="summary"></div></div>
+  <div class="brand-wrap"><div class="brand-mark">S</div><div style="min-width:0"><h1 id="title">SciSim-Opt Workbench</h1><div class="sub" id="summary"></div></div></div>
   <div class="global-bar">
     <label>全局版本 <select id="global-version"><option value="__current__">当前工作区</option></select></label>
     <label>物理阶段 <select id="global-stage"><option value="__all__">全部阶段</option></select></label>
@@ -557,7 +695,7 @@ code{display:block;font-family:var(--mono)}
     <div id="page-background" class="view-page"><div id="bg-section"></div></div>
     <div id="page-hw-research" class="view-page"><div id="hw-research-body"></div></div>
     <div id="page-hw-probing" class="view-page"><div id="hardware-status-section"></div><div id="hw-probing-body"></div></div>
-    <div id="page-physical" class="view-page"><div id="physical-head"></div><div id="physical-canvas"></div><div id="physical-body"></div></div>
+    <div id="page-physical" class="view-page"><div id="physical-head"></div><div id="physical-switch"></div><div id="physical-canvas"></div><div id="physical-body"></div><div id="physical-3d"></div><div id="physical-iter"></div></div>
     <div id="page-dual" class="view-page"><div id="dual-head"></div><div id="visual-canvas"></div><div id="dual-body"></div></div>
     <div id="page-execution" class="view-page"><div id="execution-body"></div></div>
     <div id="page-dataflow" class="view-page"><div id="dataflow-body"></div></div>
@@ -622,6 +760,14 @@ const NAV_GROUPS=[
 let currentPage='overview', selectedStage='__all__', currentVersionKey='__current__';
 let activeBgTab='story', activePhysTab=null, activeDualFilter='all', activeDualSelected=null;
 let activeDataflowView='cards', activePerfTier='tier1', activeVerTab='tree';
+let activePhysView='mechanism';
+const ANIM={raf3d:0,rafIter:0,timerIter:0};
+function stopPhysAnimations(){
+  if(ANIM.raf3d)cancelAnimationFrame(ANIM.raf3d);
+  if(ANIM.rafIter)cancelAnimationFrame(ANIM.rafIter);
+  if(ANIM.timerIter)clearInterval(ANIM.timerIter);
+  ANIM.raf3d=0;ANIM.rafIter=0;ANIM.timerIter=0;
+}
 let entities=[], byId=new Map(), runsById=new Map(), sources=new Map(), evidence=new Map();
 
 if(api_base){$('server-badge').textContent='本地受控服务已连接';$('server-badge').className='tag tag-ok';}
@@ -637,6 +783,7 @@ function navigateTo(key){
   document.querySelectorAll('.view-page').forEach(p=>p.classList.remove('active'));
   $(`page-${key}`).classList.add('active');
   buildSidebar();
+  if(key==='physical')renderPhysical();else stopPhysAnimations();
   window.scrollTo({top:0,behavior:'instant'});
 }
 
@@ -780,33 +927,66 @@ function show(item){
 
 function renderOverview(){
   const host=$('overview-body');host.replaceChildren();
-  addPageHeader(host,'SciSim-Opt Unified Workbench',a.project.name,'点击下方任意模块卡片进入对应视图；点击任意实体、热区或指标时将在右侧滑出详情与源码抽屉。');
+  const cs=(a.extensions||{}).case_setup||{};
+  const bgFigs=(a.background||{}).figures||[];
+  const heroAsset=(bgFigs[0]&&bg_assets?.[bgFigs[0].id]?.state==='embedded')?bg_assets[bgFigs[0].id]:(canvas_asset?.state==='embedded'?canvas_asset:null);
+  const hero=append(host,'section',undefined,'ov-hero');
+  if(heroAsset){const im=append(hero,'img');im.src=heroAsset.data_uri;im.alt='项目科学背景主视觉';}
+  const hb=append(hero,'div',undefined,'ov-hero-body');
+  append(hb,'div','SciSim-Opt Unified Workbench','page-kicker');
+  append(hb,'h2',a.project.name);
+  append(hb,'p',(a.background||{}).subject?.summary||'从科学背景、物理机理到代码、数据流、硬件与性能的一体化分析工作台。点击下方模块进入，点击任意实体在右侧滑出详情与源码。');
+  const st=append(hb,'div',undefined,'ov-hero-stats');
+  [
+    [cs.cells?cs.cells.toLocaleString('en-US'):`${(a.nodes||[]).length}`,cs.cells?'网格单元':'分析节点'],
+    [cs.mpi_ranks?`${cs.mpi_ranks}`:`${(a.data_objects||[]).length}`,cs.mpi_ranks?'MPI 进程':'数据对象'],
+    [cs.end_time?`${cs.end_time}`:`${(a.runs||[]).length}`,cs.end_time?'SIMPLEC 外层步':'运行记录'],
+    [`${(a.optimization_ideas||[]).length}`,'优化思路'],
+  ].forEach(([v,l])=>{const d=append(st,'div');append(d,'b',v);append(d,'span',l);});
+
+  const thumbOf=k=>{
+    if(k==='background')return heroAsset;
+    if(k==='physical')return canvas_asset?.state==='embedded'?canvas_asset:null;
+    if(k==='execution')return bg_assets?.['__mod_execution']||bg_assets?.['fig-drivaer-exec-flow'];
+    if(k==='dataflow')return bg_assets?.['__mod_dataflow'];
+    if(k==='hw-research')return hw_diag_asset;
+    if(k==='dual')return bg_assets?.['__mod_stage:rear-separation']||bg_assets?.['fig-drivaer-rear-sep'];
+    if(k==='performance')return bg_assets?.['__mod_stage:min-unit']||bg_assets?.['fig-drivaer-fvm-cell'];
+    return null;
+  };
+  append(host,'div','分析模块','page-kicker');
+  const grid=append(host,'div',undefined,'module-grid');
+  [
+    ['background','01','科学背景','现实问题、研究动机、概念配图与可配置联网查找渠道',a.analysis_status?.background?.status],
+    ['physical','02','物理流程','2D 机理热区 · 3D 分析过程 · SIMPLEC 物理迭代过程',a.analysis_status?.numerical_method?.status],
+    ['dual','03','双线分析','物理阶段与程序代码双栏联动，点击即高亮关联源码',a.analysis_status?.code_map?.status],
+    ['execution','04','执行流程','程序执行主路径、多 Rank 统计与调用明细',a.analysis_status?.execution?.status],
+    ['dataflow','05','数据流向','物理场布局、MPI 通信边界与理论/插桩/硬件三口径流量',a.analysis_status?.dataflow?.status],
+    ['hw-research','06','硬件资料','目标平台架构、内存层次与官方规格调研',a.analysis_status?.hardware_research?.status],
+    ['performance','08','性能分析','三档剖析指标、热点归因与诚实 Roofline 状态',a.analysis_status?.performance?.status],
+    ['ideas','09','优化思路池','多来源候选优化假设管理、查重与实验结果回流',null],
+    ['versions','11','版本管理','只读对象库演化树、五维对比与缺失项清单',null],
+  ].forEach(([pg,idx,t,desc,stt])=>{
+    const c=append(grid,'button',undefined,'module-card');
+    const th=append(c,'div',undefined,'module-thumb');
+    const asset=thumbOf(pg);
+    if(asset?.state==='embedded'){const im=append(th,'img');im.src=asset.data_uri;im.alt=t;im.loading='lazy';}
+    else append(th,'div',t.slice(0,2),'thumb-glyph');
+    append(th,'span',idx,'thumb-idx');
+    const body=append(c,'div',undefined,'module-body');
+    append(body,'div',t,'card-title');
+    append(body,'div',desc,'card-desc');
+    const ft=append(body,'div',undefined,'card-foot');
+    if(stt)append(ft,'span',statusText(stt),statusTagClass(stt));else append(ft,'span','点击进入','muted');
+    append(ft,'span','进入模块 →');
+    c.onclick=()=>navigateTo(pg);
+  });
   const kpis=append(host,'div',undefined,'kpi-grid');
   [
     ['Schema 版本',`v${a.schema_version}`],['物理与代码节点',`${(a.nodes||[]).length}`],
     ['关键数据对象',`${(a.data_objects||[]).length}`],['运行记录',`${(a.runs||[]).length}`],
     ['优化思路池',`${(a.optimization_ideas||[]).length}`],['不可变版本',`${(a.versions||[]).length}`],
   ].forEach(([l,v])=>{const c=append(kpis,'div',undefined,'kpi-card');append(c,'div',l,'kpi-lbl');append(c,'div',v,'kpi-val');});
-
-  const launch=append(host,'div',undefined,'card-grid');
-  [
-    ['background','01 科学背景','现实问题、研究动机、概念分镜图与可配置联网渠道',a.analysis_status?.background?.status],
-    ['physical','02 物理流程','交互式多边形绕流画布，点击单个区域展开机理与控制方程',a.analysis_status?.numerical_method?.status],
-    ['dual','03 双线分析','物理阶段与程序代码双栏联动，点击即高亮关联源码',a.analysis_status?.code_map?.status],
-    ['dataflow','05 数据流向','物理场布局、MPI 通信边界与理论/插桩/硬件三口径流量',a.analysis_status?.dataflow?.status],
-    ['performance','08 性能分析','三档剖析指标、热点归因与诚实 Roofline 状态',a.analysis_status?.performance?.status],
-    ['ideas','09 优化思路池','多来源候选优化假设管理、查重与实验结果回流',null],
-    ['hw-probing','07 硬件实测','目标计算节点官方规格与实测算力/带宽对照',a.analysis_status?.hardware_probing?.status],
-    ['versions','11 版本管理','0o444 只读对象库演化树、五维对比与缺失项清单',null],
-  ].forEach(([pg,t,desc,st])=>{
-    const c=append(launch,'button',undefined,'click-card');
-    append(c,'div',t,'card-title');
-    append(c,'div',desc,'card-desc');
-    const ft=append(c,'div',undefined,'card-foot');
-    if(st)append(ft,'span',statusText(st),statusTagClass(st));else append(ft,'span','点击进入','muted');
-    append(ft,'span','进入模块 →');
-    c.onclick=()=>navigateTo(pg);
-  });
 
   if(a.project.competition_profile){
     const det=append(host,'details',undefined,'collapsible');
@@ -1039,7 +1219,26 @@ function renderVisualCanvas(){
 }
 
 function renderPhysical(){
-  const headHost=$('physical-head');if(headHost){headHost.replaceChildren();addPageHeader(headHost,'Module 02 · Physical Process','物理过程与数值算法','点击下方示意图中的编号区域或阶段标签，仅展开当前选定区域的机理与核对方法；点击“查看关联源码与证据”在右侧滑出源码抽屉。');}
+  stopPhysAnimations();
+  const headHost=$('physical-head');
+  if(headHost){headHost.replaceChildren();addPageHeader(headHost,'Module 02 · Physical Process','物理过程与数值算法','三种视角按需切换：2D 机理热区（点击区域展开单个阶段）、3D 分析过程（可拖拽旋转的分步三维演示）、物理迭代过程（SIMPLEC 外层步与方程求解序列回放）。');}
+  const sw=$('physical-switch');
+  if(sw){
+    sw.replaceChildren();
+    const seg=append(sw,'div',undefined,'seg-switch');
+    [['mechanism','2D','机理总览'],['3d','3D','3D 分析过程'],['iteration','∞','物理迭代过程']].forEach(([k,ico,l])=>{
+      const b=append(seg,'button',undefined,activePhysView===k?'active':'');
+      append(b,'span',ico,'seg-ico');append(b,'span',l);
+      b.onclick=()=>{activePhysView=k;renderPhysical();};
+    });
+  }
+  ['physical-canvas','physical-body','physical-3d','physical-iter'].forEach(id=>{if($(id))$(id).replaceChildren();});
+  if(activePhysView==='3d'){renderPhys3D($('physical-3d'));return;}
+  if(activePhysView==='iteration'){renderPhysIteration($('physical-iter'));return;}
+  renderPhysMechanism();
+}
+
+function renderPhysMechanism(){
   const host=$('physical-body');host.replaceChildren();
   const nm=a.numerical_model;
   const phases=(a.nodes||[]).filter(n=>n.kind==='physical'||n.kind==='algorithm');
@@ -1152,6 +1351,455 @@ function renderPhysical(){
       next.onclick=()=>{activePhysTab=phases[idx+1].id;renderPhysical();};
     }
   }
+}
+
+/* ===================== Shared geometry: simplified DrivAer notchback (approximate main dimensions) ===================== */
+const CAR_DIM={L:4.61,W:1.82,H:1.42,wb:2.786,fo:0.84,wr:0.33};
+// [x/L, z_bottom(m), z_top(m), half_width(m)]
+const CAR_PROF=[[0.00,0.34,0.52,0.50],[0.02,0.26,0.66,0.72],[0.06,0.21,0.78,0.84],[0.14,0.19,0.88,0.89],[0.26,0.18,0.97,0.91],[0.31,0.18,1.02,0.91],[0.40,0.18,1.31,0.91],[0.47,0.18,1.41,0.90],[0.60,0.18,1.42,0.90],[0.68,0.18,1.37,0.90],[0.76,0.19,1.16,0.89],[0.81,0.20,1.04,0.88],[0.90,0.22,1.01,0.86],[0.96,0.27,0.99,0.80],[1.00,0.36,0.92,0.68]];
+function profAt(t){
+  t=Math.max(0,Math.min(1,t));
+  for(let i=0;i<CAR_PROF.length-1;i++){
+    const A=CAR_PROF[i],B=CAR_PROF[i+1];
+    if(t<=B[0]){const u=(t-A[0])/(B[0]-A[0]||1),s=u*u*(3-2*u);return [A[1]+(B[1]-A[1])*s,A[2]+(B[2]-A[2])*s,A[3]+(B[3]-A[3])*s];}
+  }
+  const Z=CAR_PROF[CAR_PROF.length-1];return [Z[1],Z[2],Z[3]];
+}
+function cmapSpeed(v){ // v in [0,1] -> deep blue → cyan → yellow → red
+  const stops=[[0,[48,92,200]],[0.35,[64,200,230]],[0.62,[250,220,90]],[1,[235,80,50]]];
+  v=Math.max(0,Math.min(1,v));
+  for(let i=0;i<stops.length-1;i++){const [a,ca]=stops[i],[b,cb]=stops[i+1];if(v<=b){const u=(v-a)/(b-a);return ca.map((c,k)=>Math.round(c+(cb[k]-c)*u));}}
+  return stops[stops.length-1][1];
+}
+function cmapCp(cp){ // diverging: -1.2 blue → 0 white → +1 red
+  const v=cp<0?Math.max(-1,cp/1.2):Math.min(1,cp);
+  const w=[244,244,240], neg=[40,90,190], pos=[205,55,45];
+  const t=Math.abs(v), c=v<0?neg:pos;
+  return w.map((x,k)=>Math.round(x+(c[k]-x)*t));
+}
+function rgb(c,a){return a===undefined?`rgb(${c[0]},${c[1]},${c[2]})`:`rgba(${c[0]},${c[1]},${c[2]},${a})`;}
+function lcg(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
+
+/* Analytic, illustrative streamline path around the simplified body (NOT a CFD solution). */
+function flowPath(y0,z0,x,dev){
+  const L=CAR_DIM.L, t=(x+L/2)/L;
+  let zt,hw;
+  if(t<0){const k=Math.exp(t*L/0.55);const p=profAt(0);zt=p[1]*k;hw=p[2]*k;}
+  else if(t>1){const k=Math.exp(-(t-1)*L/1.7);const p=profAt(1);zt=Math.max(p[1],1.0)*k;hw=p[2]*k;}
+  else{const p=profAt(t);zt=p[1];hw=p[2];}
+  let y=y0,z=z0,sp=1;
+  const inside=Math.abs(y0)<CAR_DIM.W/2+0.04;
+  if(inside){
+    if(z0<0.16){sp=1.08;}
+    else{
+      const gap=0.06+0.6*Math.max(0,z0-0.2)/1.9, zT=zt+gap;
+      if(z0<zT){const lift=zT-z0;z=z0+lift;sp=1+0.55*Math.min(1,lift/0.9)*(t>=0&&t<=1?1:0.6);}
+      if(t<0.02&&t>-0.12&&z0<0.75){sp*=0.55+0.45*Math.min(1,Math.abs(t+0.0)*9);} // stagnation slowdown at nose
+    }
+  }else{
+    const gapY=0.05+0.55*(Math.abs(y0)-CAR_DIM.W/2), yT=hw+gapY;
+    if(Math.abs(y0)<yT){y=Math.sign(y0)*yT;sp=1.25;}
+  }
+  if(t>1&&inside&&z0<1.35){
+    const w=(t-1)*L, amp=dev*Math.exp(-w/3.2)*0.36*(1.35-z0)/1.35, ang=w*2.3+y0*3.1;
+    y+=amp*Math.cos(ang)*(y0>=0?1:-1);z+=amp*Math.sin(ang)-dev*0.25*Math.exp(-w/2.2)*(z0>0.3?1:0);
+    sp=1-dev*0.68*Math.exp(-w/2.6)*(1.35-z0)/1.35;
+  }
+  return [x,y,Math.max(0.02,z),Math.max(0.2,sp)];
+}
+
+/* ===================== 3D ANALYSIS PROCESS (HTML5 canvas, zero SVG) ===================== */
+let phys3dStep=0, phys3dAuto=true, phys3dTour=false;
+const PHYS3D_STEPS=[
+  {t:'计算域与边界条件',k:'domain'},{t:'网格离散',k:'mesh'},{t:'MPI 区域分解',k:'decomp'},{t:'稳态迭代求解',k:'solve'},{t:'后处理与力系数',k:'post'},
+];
+function buildCarModel(){
+  const V=[],F=[];const NS=34,NR=22;
+  for(let i=0;i<=NS;i++){
+    const t=i/NS,[zb,zt,hw]=profAt(t),x=t*CAR_DIM.L-CAR_DIM.L/2,zc=(zb+zt)/2,hz=(zt-zb)/2;
+    for(let j=0;j<NR;j++){
+      const th=2*Math.PI*j/NR,c=Math.cos(th),s=Math.sin(th);
+      let y=hw*Math.sign(c)*Math.pow(Math.abs(c),0.42),z=zc+hz*Math.sign(s)*Math.pow(Math.abs(s),0.42);
+      const belt=0.95;if(z>belt&&zt>belt+0.05){const f=(z-belt)/(zt-belt);y*=1-0.36*f*f;}
+      V.push([x,y,z]);
+    }
+  }
+  for(let i=0;i<NS;i++)for(let j=0;j<NR;j++){
+    const a=i*NR+j,b=i*NR+(j+1)%NR,c=(i+1)*NR+(j+1)%NR,d=(i+1)*NR+j;
+    F.push({p:[a,b,c,d],kind:'body'});
+  }
+  F.push({p:[...Array(NR).keys()].reverse(),kind:'body'});
+  F.push({p:[...Array(NR).keys()].map(j=>NS*NR+j),kind:'body'});
+  // wheels (tread quads + outer caps)
+  const xf=-CAR_DIM.L/2+CAR_DIM.fo, xr=xf+CAR_DIM.wb, yw=CAR_DIM.W/2-0.13, WS=16;
+  [[xf,yw],[xf,-yw],[xr,yw],[xr,-yw]].forEach(([wx,wy])=>{
+    const base=V.length, yo=wy+Math.sign(wy)*0.11, yi=wy-Math.sign(wy)*0.11;
+    for(let k=0;k<WS;k++){const th=2*Math.PI*k/WS;V.push([wx+CAR_DIM.wr*Math.cos(th),yo,CAR_DIM.wr+CAR_DIM.wr*Math.sin(th)]);V.push([wx+CAR_DIM.wr*Math.cos(th),yi,CAR_DIM.wr+CAR_DIM.wr*Math.sin(th)]);}
+    for(let k=0;k<WS;k++){const k2=(k+1)%WS;F.push({p:[base+2*k,base+2*k2,base+2*k2+1,base+2*k+1],kind:'wheel'});}
+    F.push({p:[...Array(WS).keys()].map(k=>base+2*k),kind:'wheelcap'});
+  });
+  // per-face centroid + outward normal
+  F.forEach(f=>{
+    const P=f.p.map(i=>V[i]);const c=[0,0,0];P.forEach(q=>{c[0]+=q[0];c[1]+=q[1];c[2]+=q[2];});c[0]/=P.length;c[1]/=P.length;c[2]/=P.length;
+    const u=[P[1][0]-P[0][0],P[1][1]-P[0][1],P[1][2]-P[0][2]],w=[P[P.length-1][0]-P[0][0],P[P.length-1][1]-P[0][1],P[P.length-1][2]-P[0][2]];
+    let n=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]];
+    if(f.p.length>4){n=[0,0,0];for(let k=0;k<P.length;k++){const A=P[k],B=P[(k+1)%P.length];n[0]+=(A[1]-B[1])*(A[2]+B[2]);n[1]+=(A[2]-B[2])*(A[0]+B[0]);n[2]+=(A[0]-B[0])*(A[1]+B[1]);}}
+    const m=Math.hypot(...n)||1;n=n.map(v=>v/m);
+    const t=(c[0]+CAR_DIM.L/2)/CAR_DIM.L,[zb,zt]=profAt(t),axis=[c[0],0,f.kind==='body'?(zb+zt)/2:CAR_DIM.wr];
+    const out=[c[0]-axis[0],c[1]-axis[1],c[2]-axis[2]];
+    if(f.kind==='body'&&f.p.length>4){if((n[0]*(c[0]))<0)n=n.map(v=>-v);}
+    else if(n[0]*out[0]+n[1]*out[1]+n[2]*out[2]<0)n=n.map(v=>-v);
+    f.c=c;f.n=n;
+    // qualitative Cp from surface orientation (potential-flow-like estimate; NOT solver output)
+    const nx=n[0];
+    if(f.kind!=='body')f.cp=0;
+    else if(n[2]<-0.5)f.cp=-0.35;
+    else if(nx<-0.5)f.cp=0.15+0.85*((-nx-0.5)/0.5);
+    else if(nx<-0.25)f.cp=0.15-0.75*((nx+0.5)/0.25);
+    else if(nx<=0.15)f.cp=n[2]>0.5?-0.9:-0.45;
+    else f.cp=-0.22;
+    if(f.kind==='body'&&t<0.07&&nx<-0.15&&c[2]<0.75)f.cp=Math.max(f.cp,0.95-t*6);
+  });
+  return {V,F};
+}
+let CAR_MODEL=null;
+
+function renderPhys3D(host){
+  if(!host)return;
+  host.replaceChildren();
+  const cs=(a.extensions||{}).case_setup||{};
+  const layout=append(host,'div',undefined,'viz-layout');
+  const left=append(layout,'div');
+  const stage=append(left,'div',undefined,'viz-stage');
+  const cv=append(stage,'canvas',undefined,'phys3d-canvas');cv.id='phys3d-canvas';
+  const badge=append(stage,'div','','viz-badge');
+  const tools=append(stage,'div',undefined,'viz-tools');
+  const bAuto=append(tools,'button','⟳ 自动旋转',phys3dAuto?'on':'');
+  const bTour=append(tools,'button',phys3dTour?'❚❚ 暂停演示':'▶ 分步演示',phys3dTour?'on':'');
+  const bReset=append(tools,'button','重置视角');
+  const legend=append(stage,'div',undefined,'viz-legend');legend.style.display='none';
+  append(stage,'div','拖拽旋转 · 滚轮缩放','viz-hint');
+  const rail=append(left,'div',undefined,'step-rail');
+  const chips=PHYS3D_STEPS.map((s,i)=>{
+    const c=append(rail,'button',undefined,`step-chip${phys3dStep===i?' active':''}`);
+    append(c,'span',`STEP ${i+1}`,'sc-n');append(c,'span',s.t,'sc-t');const bar=append(c,'span',undefined,'sc-bar');
+    c.onclick=()=>{phys3dStep=i;phys3dTour=false;syncUI();};
+    return {c,bar};
+  });
+  const panel=append(layout,'div',undefined,'viz-panel');
+
+  if(!CAR_MODEL)CAR_MODEL=buildCarModel();
+  const {V,F}=CAR_MODEL;
+  const DOM={x0:-6,x1:14,y0:-4.5,y1:4.5,z0:0,z1:5};
+  const cam={yaw:-0.72,pitch:0.42,dist:14,tdist:14,zoom:1};
+  const rnd=lcg(20261208);
+  const seeds=[];
+  for(let i=0;i<30;i++)seeds.push([-3+rnd()*7.6,(rnd()-0.5)*3.4,rnd()*2.2]);
+  for(let i=0;i<14;i++)seeds.push([DOM.x0+rnd()*(DOM.x1-DOM.x0),(rnd()-0.5)*(DOM.y1-DOM.y0),rnd()*4.5]);
+  const seedCol=seeds.map((_,i)=>`hsl(${(i*137.508)%360},58%,${60+((i*7)%3)*6}%)`);
+  const nearestSeed=(x,y,z)=>{let b=0,bd=1e9;for(let i=0;i<seeds.length;i++){const s=seeds[i],d=(s[0]-x)**2+(s[1]-y)**2+((s[2]-z)*1.4)**2;if(d<bd){bd=d;b=i;}}return b;};
+  F.forEach(f=>{f.dom=nearestSeed(f.c[0],f.c[1],f.c[2]);});
+  const groundCells=[];for(let x=DOM.x0;x<DOM.x1;x+=0.5)for(let y=DOM.y0;y<DOM.y1;y+=0.5)groundCells.push([x,y,nearestSeed(x+0.25,y+0.25,0)]);
+  const particles=[];
+  for(let yi=-6;yi<=6;yi++)for(let zi=0;zi<9;zi++){const y0=yi*0.27,z0=0.1+zi*0.25;if(Math.abs(y0)>1.2&&zi>5)continue;particles.push({y0,z0,x:DOM.x0+((yi*7+zi*13)%20)/20*(DOM.x1-DOM.x0)});}
+  for(let k=0;k<26;k++){const y0=(k%2?1:-1)*(1.3+(k>>1)*0.22),z0=0.25+(k%5)*0.3;particles.push({y0,z0,x:DOM.x0+(k*0.77)%20});}
+
+  function syncUI(){
+    chips.forEach((o,i)=>{o.c.className=`step-chip${phys3dStep===i?' active':''}`;if(!phys3dTour)o.bar.style.width='0';});
+    bTour.textContent=phys3dTour?'❚❚ 暂停演示':'▶ 分步演示';bTour.className=phys3dTour?'on':'';
+    bAuto.className=phys3dAuto?'on':'';
+    cam.tdist=phys3dStep===0?27:8.6;
+    badge.textContent=`STEP ${phys3dStep+1} / 5 · ${PHYS3D_STEPS[phys3dStep].t}（简化几何 · 定性示意）`;
+    legend.replaceChildren();legend.style.display='none';
+    if(PHYS3D_STEPS[phys3dStep].k==='solve'){legend.style.display='flex';append(legend,'span','慢');const i=append(legend,'i');i.style.background='linear-gradient(90deg,rgb(48,92,200),rgb(64,200,230),rgb(250,220,90),rgb(235,80,50))';append(legend,'span','快 · 相对速度（示意）');}
+    if(PHYS3D_STEPS[phys3dStep].k==='post'){legend.style.display='flex';append(legend,'span','Cp −');const i=append(legend,'i');i.style.background='linear-gradient(90deg,rgb(40,90,190),rgb(244,244,240),rgb(205,55,45))';append(legend,'span','+ （定性估计）');}
+    renderPanel();
+  }
+  function renderPanel(){
+    panel.replaceChildren();
+    const k=PHYS3D_STEPS[phys3dStep].k;
+    append(panel,'div',`STEP ${phys3dStep+1} / 5`,'page-kicker');
+    const kv=(rows)=>{const dl=append(panel,'dl',undefined,'kv');rows.forEach(([a1,b1])=>{append(dl,'dt',a1);append(dl,'dd',b1==null?'未记录':String(b1));});};
+    const srcBtn=(label,item)=>{const b=append(panel,'button',label,'btn-primary');b.style.marginTop='4px';b.onclick=()=>show(item);};
+    if(k==='domain'){
+      append(panel,'h4','计算域与边界条件');
+      append(panel,'p','外部绕流在一个长方体虚拟风洞中求解：入口给定均匀来流，出口给定参考压力，地面滑移，远场对称；车身与车轮为无滑移壁面并作为力系数积分面。','muted');
+      kv([['求解器',cs.application],['来流速度 U∞',cs.u_inf_mps!=null?`${cs.u_inf_mps} m/s`:null],['运动黏度 ν',cs.nu_m2ps!=null?`${cs.nu_m2ps} m²/s`:null],['参考长度 / 面积',cs.l_ref_m!=null?`${cs.l_ref_m} m / ${cs.a_ref_m2} m²`:null],['雷诺数 Re = U∞·L/ν',cs.reynolds_number!=null?`≈ ${(cs.reynolds_number/1e6).toFixed(2)} × 10⁶`:null],['湍流模型',cs.turbulence_model]]);
+      if(cs.boundaries?.length){const tw=append(panel,'div',undefined,'table-wrap');const tb=append(tw,'table',undefined,'status-table');cs.boundaries.forEach(bd=>{const tr=append(tb,'tr');append(tr,'td',bd.patch,'nowrap');append(tr,'td',`${bd.type}${bd.value&&bd.value!=='-'?` · ${bd.value}`:''}`,'muted');});}
+      srcBtn('查看算例配置证据 →',{title:'DrivAer 算例配置（caseDefinition / controlDict）',kind:'case_setup',description:`证据位置：${(cs.evidence_locators||[]).join('；')}`,evidence_ids:['ev-drivaer-ref-readme'],source_refs:['src-of-createfields']});
+    }else if(k==='mesh'){
+      append(panel,'h4','有限体积网格离散');
+      append(panel,'p','整个计算域被划分为非结构多面体控制体；越靠近车身与尾流区网格越密（画面中以两层加密盒示意）。每个控制体是守恒方程离散的最小计算单元。','muted');
+      kv([['网格单元数',cs.cells!=null?cs.cells.toLocaleString('en-US'):null],['离散方法','有限体积法 (FVM)'],['梯度格式',cs.schemes?.['grad(U)']],['动量对流格式',cs.schemes?.['div(phi,U)']],['湍流对流格式',cs.schemes?.['div(phi,k|omega)']],['拉普拉斯格式',cs.schemes?.laplacian]]);
+      srcBtn('查看场创建源码 createFields.H →',{title:'网格与物理场创建',kind:'source',description:'createFields.H 在网格上构造 p、U、phi 等体/面场。',source_refs:['src-of-createfields'],evidence_ids:['ev-src-of-createfields']});
+    }else if(k==='decomp'){
+      append(panel,'h4','MPI 区域分解与 Halo 交换');
+      append(panel,'p','网格被 scotch 切分为多个子区域，每个 MPI 进程只持有自己子区域的单元；相邻子区域通过处理器边界面交换 halo 数据，lduMatrix::Amul 中以非阻塞通信与本地计算重叠。','muted');
+      kv([['MPI 进程数',cs.mpi_ranks],['分解方法',cs.decomposition_method],['平均单元 / 进程',cs.cells_per_rank_avg!=null?`≈ ${cs.cells_per_rank_avg.toLocaleString('en-US')}`:null],['通信模式','initMatrixInterfaces → 本地 SpMV → updateMatrixInterfaces']]);
+      append(panel,'div',`画面以 ${seeds.length} 种颜色示意分区形态，实际为 ${cs.mpi_ranks||'N'} 个 scotch 子区域。`,'honest-note');
+      srcBtn('查看 lduMatrix::Amul 源码 →',{title:'LDU SpMV 与非阻塞 Halo 通信',kind:'source',description:'Amul 先发起邻居非阻塞交换，再做本地 SpMV，最后完成边界累加。',source_refs:['src-of-ldu-amul'],evidence_ids:['ev-src-of-ldu-amul']});
+    }else if(k==='solve'){
+      append(panel,'h4','SIMPLEC 稳态迭代求解');
+      append(panel,'p','每个外层步依次求解动量（Ux/Uy/Uz）、压力校正（GAMG）并修正通量与速度，再更新 SST 湍流量（ω、k），直到 200 步结束。流线的弯折、加速与尾部回流随迭代逐步形成。','muted');
+      kv([['外层步数',cs.end_time],['求解序列',(cs.equation_sequence||[]).map(e=>e.field).join(' → ')],['压力-速度耦合',cs.simple?.consistent?'SIMPLEC (consistent yes)':'SIMPLE'],['松弛因子',cs.relaxation?`U ${cs.relaxation.U} · k ${cs.relaxation.k} · ω ${cs.relaxation.omega}`:null],['第 1 步 p 内迭代',cs.first_step_p_inner_iterations]]);
+      const b=append(panel,'button','进入「物理迭代过程」逐步回放 →','btn-primary');b.style.marginTop='4px';b.onclick=()=>{activePhysView='iteration';renderPhysical();};
+    }else{
+      append(panel,'h4','后处理：压力系数与力系数');
+      append(panel,'p','求解结束后由函数对象在壁面上积分压力与剪切得到力系数，并输出表面压力系数与探针数据。','muted');
+      kv([['力系数','forceCoeffsAll（lRef / ARef 归一化）'],['表面压力','calc_cp → Cp 场'],['壁面剪切','wallShearStress'],['探针','13 组 probes_6xx（Cp）'],['整车 Cd','未探测（本仓库无结果数据）']]);
+      append(panel,'div','车身着色仅按表面朝向做定性 Cp 估计，用于说明“车头高压、车顶低压、车尾基压”的分布规律，并非求解结果。','honest-note');
+      srcBtn('查看主循环源码 simpleFoam.C →',{title:'求解主循环与输出',kind:'source',description:'runTime.write() 与函数对象在主循环中触发。',source_refs:['src-of-simplefoam-loop'],evidence_ids:['ev-src-of-simplefoam-loop']});
+    }
+    append(panel,'div','几何为按 DrivAer 主尺度近似的简化外形；网格、分区、流线与 Cp 着色均为定性示意，参数取自仓库内真实算例配置。','honest-note');
+  }
+
+  // interaction
+  let drag=null;
+  cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId);});
+  cv.addEventListener('pointermove',e=>{if(!drag)return;cam.yaw+=(e.clientX-drag.x)*0.008;cam.pitch=Math.max(0.04,Math.min(1.35,cam.pitch+(e.clientY-drag.y)*0.006));drag={x:e.clientX,y:e.clientY};});
+  cv.addEventListener('pointerup',()=>{drag=null;});
+  cv.addEventListener('wheel',e=>{e.preventDefault();cam.zoom=Math.max(0.5,Math.min(2.6,cam.zoom*(e.deltaY>0?0.92:1.08)));},{passive:false});
+  bAuto.onclick=()=>{phys3dAuto=!phys3dAuto;syncUI();};
+  bTour.onclick=()=>{phys3dTour=!phys3dTour;tourT0=performance.now();syncUI();};
+  bReset.onclick=()=>{cam.yaw=-0.72;cam.pitch=0.42;cam.zoom=1;};
+
+  const ctx=cv.getContext('2d');
+  let W=0,H=0,last=performance.now(),tourT0=performance.now();
+  const TOUR_MS=6500;
+  function frame(now){
+    if(currentPage!=='physical'||activePhysView!=='3d'||!document.body.contains(cv)){ANIM.raf3d=0;return;}
+    const dt=Math.min(0.05,(now-last)/1000);last=now;
+    const dpr=window.devicePixelRatio||1;
+    if(cv.clientWidth!==W||cv.clientHeight!==H){W=cv.clientWidth;H=cv.clientHeight;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);}
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    if(phys3dTour){const p=(now-tourT0)/TOUR_MS;chips[phys3dStep].bar.style.width=`${Math.min(100,p*100)}%`;if(p>=1){chips[phys3dStep].bar.style.width='0';phys3dStep=(phys3dStep+1)%5;tourT0=now;syncUI();}}
+    if(phys3dAuto&&!drag)cam.yaw+=dt*0.16;
+    cam.dist+=(cam.tdist/cam.zoom-cam.dist)*Math.min(1,dt*3.5);
+    draw3D(ctx,W,H,dt,now);
+    ANIM.raf3d=requestAnimationFrame(frame);
+  }
+  function draw3D(ctx,W,H,dt,now){
+    ctx.clearRect(0,0,W,H);
+    const cy=Math.cos(cam.yaw),sy=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch);
+    const f=Math.min(W,H)*1.25, cx0=W/2, cy0=H*0.56, step=PHYS3D_STEPS[phys3dStep].k, tx=phys3dStep===0?4:0.4;
+    const P=(x,y,z)=>{x-=tx;const xr=x*cy-y*sy,yd=x*sy+y*cy,zr=z*cp+yd*sp-0.6*cp,dep=yd*cp-z*sp+cam.dist;const k=f/Math.max(0.5,dep);return [cx0+xr*k,cy0-zr*k,dep];};
+    const line=(a1,b1,col,w)=>{const A=P(...a1),B=P(...b1);ctx.strokeStyle=col;ctx.lineWidth=w||1;ctx.beginPath();ctx.moveTo(A[0],A[1]);ctx.lineTo(B[0],B[1]);ctx.stroke();};
+    const poly=(pts,fill,stroke)=>{const Q=pts.map(p=>P(...p));ctx.beginPath();Q.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.stroke();}};
+    const label=(x,y,z,txt,col)=>{const q=P(x,y,z);ctx.font='600 12px system-ui,"Microsoft YaHei",sans-serif';const w=ctx.measureText(txt).width+14;ctx.fillStyle='rgba(8,26,37,0.78)';ctx.beginPath();ctx.roundRect?ctx.roundRect(q[0]-w/2,q[1]-11,w,22,11):ctx.rect(q[0]-w/2,q[1]-11,w,22);ctx.fill();ctx.strokeStyle=col||'rgba(255,255,255,0.35)';ctx.lineWidth=1;ctx.stroke();ctx.fillStyle='#eef6fa';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(txt,q[0],q[1]+0.5);};
+    const box=(b,col,w)=>{const [x0,x1,y0,y1,z0,z1]=b;[[x0,y0,z0,x1,y0,z0],[x0,y1,z0,x1,y1,z0],[x0,y0,z1,x1,y0,z1],[x0,y1,z1,x1,y1,z1],[x0,y0,z0,x0,y1,z0],[x1,y0,z0,x1,y1,z0],[x0,y0,z1,x0,y1,z1],[x1,y0,z1,x1,y1,z1],[x0,y0,z0,x0,y0,z1],[x1,y0,z0,x1,y0,z1],[x0,y1,z0,x0,y1,z1],[x1,y1,z0,x1,y1,z1]].forEach(s=>line([s[0],s[1],s[2]],[s[3],s[4],s[5]],col,w));};
+    const gx0=step==='domain'?DOM.x0:-6,gx1=step==='domain'?DOM.x1:9,gy=step==='domain'?DOM.y1:4;
+
+    // Ground
+    if(step==='decomp'){
+      groundCells.forEach(([x,y,d])=>{if(x<gx0||x>=gx1||Math.abs(y+0.25)>gy)return;poly([[x,y,0],[x+0.5,y,0],[x+0.5,y+0.5,0],[x,y+0.5,0]],seedCol[d].replace('hsl','hsla').replace('%)','%,0.55)'));});
+    }else{
+      ctx.globalAlpha=1;poly([[gx0,-gy,0],[gx1,-gy,0],[gx1,gy,0],[gx0,gy,0]],'rgba(255,255,255,0.05)');
+      for(let x=Math.ceil(gx0);x<=gx1;x+=1)line([x,-gy,0],[x,gy,0],'rgba(180,215,235,0.12)');
+      for(let y=-Math.floor(gy);y<=gy;y+=1)line([gx0,y,0],[gx1,y,0],'rgba(180,215,235,0.12)');
+    }
+    if(step==='mesh'){
+      const fine=(xa,xb,ya,yb,h,col)=>{for(let x=xa;x<=xb+1e-6;x+=h)line([x,ya,0],[x,yb,0],col);for(let y=ya;y<=yb+1e-6;y+=h)line([xa,y,0],[xb,y,0],col);};
+      fine(-3.4,5.0,-1.75,1.75,0.25,'rgba(120,200,240,0.28)');fine(-2.7,3.4,-1.15,1.15,0.125,'rgba(150,220,250,0.30)');
+      box([-3.4,5.0,-1.75,1.75,0,2.3],'rgba(255,200,120,0.55)',1.2);box([-2.7,3.4,-1.15,1.15,0,1.75],'rgba(255,160,90,0.75)',1.2);
+      label(5.0,1.75,2.3,'加密区 L1','rgba(255,200,120,0.7)');label(3.4,-1.15,1.75,'加密区 L2','rgba(255,160,90,0.8)');
+    }
+    if(step==='domain'){
+      box([DOM.x0,DOM.x1,DOM.y0,DOM.y1,DOM.z0,DOM.z1],'rgba(200,230,245,0.55)',1.2);
+      poly([[DOM.x0,DOM.y0,0],[DOM.x0,DOM.y1,0],[DOM.x0,DOM.y1,DOM.z1],[DOM.x0,DOM.y0,DOM.z1]],'rgba(70,160,235,0.22)','rgba(110,190,245,0.9)');
+      poly([[DOM.x1,DOM.y0,0],[DOM.x1,DOM.y1,0],[DOM.x1,DOM.y1,DOM.z1],[DOM.x1,DOM.y0,DOM.z1]],'rgba(240,150,60,0.18)','rgba(245,170,90,0.9)');
+      for(let y=-3;y<=3;y+=1.5)for(let z=0.8;z<=4.2;z+=1.2){line([DOM.x0,y,z],[DOM.x0+1.4,y,z],'rgba(130,200,250,0.85)',1.6);const T=P(DOM.x0+1.4,y,z),Q=P(DOM.x0+1.05,y,z+0.12),R=P(DOM.x0+1.05,y,z-0.12);ctx.fillStyle='rgba(130,200,250,0.9)';ctx.beginPath();ctx.moveTo(T[0],T[1]);ctx.lineTo(Q[0],Q[1]);ctx.lineTo(R[0],R[1]);ctx.fill();}
+    }
+
+    // particles split by depth (behind car first)
+    const carDepth=P(0,0,0.7)[2];
+    const drawParticles=(behind)=>{
+      if(step!=='solve')return;
+      particles.forEach(pt=>{
+        const head=flowPath(pt.y0,pt.z0,pt.x,1);const hq=P(head[0],head[1],head[2]);
+        if((hq[2]>carDepth)!==behind)return;
+        let prev=hq;
+        for(let k=1;k<16;k++){
+          const q=flowPath(pt.y0,pt.z0,pt.x-k*0.2,1);if(q[0]<DOM.x0+1)break;const qq=P(q[0],q[1],q[2]);
+          const col=cmapSpeed((q[3]-0.35)/1.15);ctx.strokeStyle=rgb(col,(1-k/16)*0.9);ctx.lineWidth=1.8*(1-k/20);
+          ctx.beginPath();ctx.moveTo(prev[0],prev[1]);ctx.lineTo(qq[0],qq[1]);ctx.stroke();prev=qq;
+        }
+      });
+    };
+    if(step==='solve'){particles.forEach(pt=>{const s=flowPath(pt.y0,pt.z0,pt.x,1)[3];pt.x+=dt*4.2*s;if(pt.x>11)pt.x=-5.5;});}
+    drawParticles(true);
+
+    // car faces (painter's algorithm)
+    const L0=[-0.35,-0.55,0.76];
+    const proj=V.map(v=>P(v[0],v[1],v[2]));
+    const order=F.map((f,i)=>{let d=0;f.p.forEach(k=>{d+=proj[k][2];});return [d/f.p.length,i];}).sort((x,y)=>y[0]-x[0]);
+    const camDir=[sy*cp*-1,cy*cp*-1,sp];
+    order.forEach(([,i])=>{
+      const fc=F[i];const n=fc.n;
+      const lam=Math.max(0,n[0]*L0[0]+n[1]*L0[1]+n[2]*L0[2]), sh=0.42+0.58*lam;
+      let col;
+      if(fc.kind!=='body'){col=fc.kind==='wheelcap'?[52,58,64]:[34,38,44];}
+      else if(step==='post')col=cmapCp(fc.cp);
+      else if(step==='decomp'){const h=(fc.dom*137.508)%360;ctx.fillStyle=`hsl(${h},55%,${42+lam*26}%)`;}
+      else col=[214,220,226];
+      ctx.beginPath();fc.p.forEach((k,j)=>{const q=proj[k];j?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]);});ctx.closePath();
+      if(col){const c2=step==='post'&&fc.kind==='body'?col.map(v=>Math.round(v*(0.62+0.38*sh))):col.map(v=>Math.round(v*sh));ctx.fillStyle=rgb(c2);}
+      ctx.fill();
+      if(step==='mesh'&&fc.kind==='body'){ctx.strokeStyle='rgba(20,60,85,0.55)';ctx.lineWidth=0.6;ctx.stroke();}
+      else{ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=0.6;ctx.stroke();}
+    });
+    drawParticles(false);
+
+    if(step==='domain'){
+      label(DOM.x0,0,DOM.z1+0.5,`inlet · U∞ = ${cs.u_inf_mps||'?'} m/s`,'rgba(110,190,245,0.9)');
+      label(DOM.x1,0,DOM.z1+0.5,'outlet · p = 0','rgba(245,170,90,0.9)');
+      label(9,DOM.y1,0.2,'ground · slip');label(4,0,DOM.z1+0.1,'freestream · symmetry');
+      label(0,0,CAR_DIM.H+0.55,'车身 / 车轮 · noSlip 壁面','rgba(255,255,255,0.6)');
+    }else if(step==='mesh'){label(0,0,CAR_DIM.H+0.5,`${(cs.cells||0).toLocaleString('en-US')} 个多面体控制体`);}
+    else if(step==='decomp'){label(0,0,CAR_DIM.H+0.5,`${cs.mpi_ranks||'?'} 个 MPI 子区域（scotch）`);}
+    else if(step==='solve'){label(-0.1,0,CAR_DIM.H+0.75,'车顶加速');label(CAR_DIM.L/2+1.6,0,0.25,'尾流回流区（低速）');label(-CAR_DIM.L/2-0.5,0,0.35,'车头滞止');}
+    else if(step==='post'){
+      label(-CAR_DIM.L/2-0.4,0,0.5,'滞止高压 Cp→+1');label(0.1,0,CAR_DIM.H+0.45,'车顶负压');label(CAR_DIM.L/2+0.3,0,0.05,'车尾基压');
+      const A=P(CAR_DIM.L/2+0.4,0,0.75),B=P(CAR_DIM.L/2+2.2,0,0.75);ctx.strokeStyle='#ffb35c';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(A[0],A[1]);ctx.lineTo(B[0],B[1]);ctx.stroke();
+      ctx.fillStyle='#ffb35c';ctx.beginPath();ctx.arc(B[0],B[1],5,0,Math.PI*2);ctx.fill();label(CAR_DIM.L/2+2.6,0,1.9,'阻力 F_D → Cd（未探测）','rgba(255,179,92,0.9)');
+    }
+  }
+  syncUI();
+  if(currentPage==='physical'){last=performance.now();ANIM.raf3d=requestAnimationFrame(frame);}
+}
+
+/* ===================== PHYSICAL ITERATION PROCESS (SIMPLEC replay) ===================== */
+let iterStep=1, iterPhase=0, iterPlaying=false, iterSpeed=5;
+function renderPhysIteration(host){
+  if(!host)return;
+  host.replaceChildren();
+  const cs=(a.extensions||{}).case_setup||{};
+  const seq=(cs.equation_sequence||[]);
+  const END=cs.end_time||200;
+  if(!seq.length){append(host,'div','尚未录入算例求解序列（extensions.case_setup.equation_sequence），无法回放物理迭代过程。','surface-card muted');return;}
+  const phases=[...seq.map(e=>({...e,label:e.field})),{field:'连续性',label:'连续性检查',phase:'continuityErrs',solver:'sum(phi) 守恒误差',source_ref:'src-of-peqn',line:41},{field:'write',label:'输出',phase:'函数对象 / 写出',solver:'forceCoeffs · solverInfo · probes',source_ref:'src-of-simplefoam-loop',line:119}];
+
+  const kp=append(host,'div',undefined,'iter-kpis');
+  [['SIMPLEC 外层步',`${END}`],['每步方程',`${seq.length} 个`],['第 1 步 p 内迭代',cs.first_step_p_inner_iterations!=null?`${cs.first_step_p_inner_iterations} 次`:'未记录'],['松弛因子 U / k,ω',cs.relaxation?`${cs.relaxation.U} / ${cs.relaxation.k}`:'-'],['p 求解容差','1e-8 (GAMG)'],['雷诺数',cs.reynolds_number?`${(cs.reynolds_number/1e6).toFixed(2)}×10⁶`:'-']].forEach(([l,v])=>{const c=append(kp,'div',undefined,'kpi-card');append(c,'div',l,'kpi-lbl');append(c,'div',v,'kpi-val');});
+
+  const pl=append(host,'div',undefined,'iter-player');
+  const bPlay=append(pl,'button',iterPlaying?'❚❚ 暂停':'▶ 播放','btn-primary');
+  const bStep=append(pl,'button','单步 ⏭','btn-ghost');
+  const lbl=append(pl,'span','','iter-step-lbl');
+  const rng=append(pl,'input');rng.type='range';rng.min='1';rng.max=String(END);rng.value=String(iterStep);
+  const spd=append(pl,'select');[[1,'1× 速度'],[5,'5× 速度'],[25,'25× 速度']].forEach(([v,l])=>{const o=append(spd,'option',l);o.value=String(v);});spd.value=String(iterSpeed);
+
+  append(host,'div','单个外层步内的求解序列（点击任一方程查看求解器设置与源码）','page-kicker');
+  const pipe=append(host,'div',undefined,'pipe');
+  const nodes=phases.map((ph,i)=>{
+    if(i)append(pipe,'span','→','pipe-arrow');
+    const n=append(pipe,'button',undefined,'pipe-node');
+    append(n,'span',ph.phase,'pn-p');append(n,'span',ph.label,'pn-f');
+    append(n,'span',`${ph.solver}${ph.tolerance?` · tol ${ph.tolerance}`:''}${ph.relax!=null&&ph.relax!==undefined?` · α ${ph.relax}`:''}`,'pn-s');
+    n.onclick=()=>show({title:`${ph.label} · ${ph.phase}`,kind:'equation_solve',description:`求解器：${ph.solver}${ph.smoother?`（平滑器 ${ph.smoother}）`:''}${ph.tolerance?`，绝对容差 ${ph.tolerance}`:''}${ph.relax!=null?`，松弛因子 ${ph.relax}`:''}。源码位置：第 ${ph.line} 行附近。`,source_refs:ph.source_ref?[ph.source_ref]:[],evidence_ids:[]});
+    return n;
+  });
+
+  const grid=append(host,'div',undefined,'iter-grid');
+  const fc=append(grid,'div',undefined,'flow-card');
+  append(fc,'div','物理场随迭代发展（侧视 · 定性示意）','page-kicker');
+  const cv=append(fc,'canvas');
+  const cap=append(fc,'div',undefined,'flow-cap');const capL=append(cap,'span','');append(cap,'span','流线颜色：相对速度（蓝慢 → 红快）');
+  append(fc,'div','流场形态按“初场近似势流 → 车顶加速与后窗分离出现 → 尾流回流区稳定”的物理规律示意，不是本仓库的求解结果；归档中没有逐步流场或残差数据。','honest-note');
+
+  const right=append(grid,'div');
+  append(right,'div','嵌套迭代层次（点击查看源码）','page-kicker');
+  const nest=append(right,'div',undefined,'nest');
+  [
+    ['l1','外层 SIMPLEC 稳态步',`while (simple.loop()) · ${END} 步`,'每步完成一次动量预测、压力校正与湍流更新；稳态问题以伪时间推进到收敛。',['src-of-simplefoam-loop']],
+    ['l2','方程求解序列',seq.map(e=>e.field).join('→'),'动量方程分量分别求解，压力方程保证连续性并回写通量 phi 与速度 U。',['src-of-ueqn','src-of-peqn']],
+    ['l3','线性求解器内迭代',`GAMG · 第1步 ${cs.first_step_p_inner_iterations??'?'} 次`,'压力用代数多重网格（GAMG + symGaussSeidel 2 次后光顺），其余场用 smoothSolver 单次扫描。',['src-of-peqn']],
+    ['l4','稀疏矩阵内核 + Halo 通信',`lduMatrix::Amul · ${cs.mpi_ranks||'?'} 进程`,'每次内迭代的矩阵向量乘先发起非阻塞 halo 交换，再计算本地单元，最后累加处理器边界。',['src-of-ldu-amul']],
+  ].forEach(([cls,t,badge,d,refs],i)=>{
+    if(i)append(nest,'div',undefined,'nest-join');
+    const n=append(nest,'button',undefined,`nest-lvl ${cls}`);n.style.textAlign='left';n.style.width=`calc(100% - ${i*16}px)`;
+    const h=append(n,'div',undefined,'nl-h');append(h,'span',t);append(h,'span',badge);
+    append(n,'div',d,'nl-d');
+    n.onclick=()=>show({title:t,kind:'iteration_level',description:d,source_refs:refs,evidence_ids:[]});
+  });
+  const rc=append(right,'div',undefined,'surface-card resid-card');rc.style.marginTop='14px';
+  append(rc,'div','逐步残差收敛曲线','page-kicker');
+  const hist=cs.residual_history;
+  if(Array.isArray(hist)&&hist.length){
+    const rcv=append(rc,'canvas');drawResiduals(rcv,hist);
+    append(rc,'div','数据来源：solverInfo 实测导入','muted');
+  }else{
+    append(rc,'span',`残差历史：${statusText(cs.residual_history_status||'not_probed')}`,'tag tag-neutral');
+    append(rc,'p',cs.residual_history_note||'未导入逐步残差数据。','muted');
+    append(rc,'pre','# 目标机运行后（controlDict 已启用 solverInfo）：\npostProcessing/solverInfo/0/solverInfo.dat\n→ 导入 extensions.case_setup.residual_history 后此处绘制真实曲线');
+  }
+
+  const ctx=cv.getContext('2d');let W=0,H=0,acc=0,last=performance.now();
+  const sync=()=>{
+    lbl.textContent=`Time = ${iterStep} / ${END}`;rng.value=String(iterStep);
+    nodes.forEach((n,i)=>{n.className=`pipe-node${i<iterPhase?' done':i===iterPhase?' run':''}`;});
+    const dev=1-Math.exp(-iterStep/38);
+    capL.textContent=`外层步 ${iterStep} · 当前：${phases[iterPhase].label} · 流场发展度（示意）${Math.round(dev*100)}%`;
+    bPlay.textContent=iterPlaying?'❚❚ 暂停':'▶ 播放';
+  };
+  bPlay.onclick=()=>{if(!iterPlaying&&iterStep>=END){iterStep=1;iterPhase=0;}iterPlaying=!iterPlaying;sync();};
+  bStep.onclick=()=>{iterPlaying=false;iterPhase=0;iterStep=Math.min(END,iterStep+1);sync();};
+  rng.oninput=()=>{iterStep=Number(rng.value);iterPhase=0;sync();};
+  spd.onchange=()=>{iterSpeed=Number(spd.value);};
+  function frame(now){
+    if(currentPage!=='physical'||activePhysView!=='iteration'||!document.body.contains(cv)){ANIM.rafIter=0;return;}
+    const dt=now-last;last=now;
+    if(iterPlaying){acc+=dt*iterSpeed;const PH=260;while(acc>=PH){acc-=PH;iterPhase++;if(iterPhase>=phases.length){iterPhase=0;iterStep++;if(iterStep>END){iterStep=END;iterPhase=phases.length-1;iterPlaying=false;}}}sync();}
+    const dpr=window.devicePixelRatio||1;
+    if(cv.clientWidth!==W||cv.clientHeight!==H){W=cv.clientWidth;H=cv.clientHeight;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);}
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    drawSideFlow(ctx,W,H,1-Math.exp(-iterStep/38),now,phases[iterPhase].field);
+    ANIM.rafIter=requestAnimationFrame(frame);
+  }
+  sync();
+  if(currentPage==='physical'){ANIM.rafIter=requestAnimationFrame(frame);}
+}
+
+function drawSideFlow(ctx,W,H,dev,now,field){
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#123a50');g.addColorStop(1,'#0b2230');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  const L=CAR_DIM.L,xmin=-L/2-2.2,xmax=L/2+5.2,zmax=3.0;
+  const sx=x=>(x-xmin)/(xmax-xmin)*W, s=W/(xmax-xmin), sz=z=>H-18-z*s;
+  ctx.strokeStyle='rgba(180,215,235,0.25)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,sz(0));ctx.lineTo(W,sz(0));ctx.stroke();
+  const t=now/1000;
+  for(let z0=0.1;z0<=zmax;z0+=0.17){
+    const pts=[];for(let x=xmin;x<=xmax;x+=0.08){const p=flowPath(0.0001,z0,x,dev);const lift=(p[2]-z0)*(0.35+0.65*Math.min(1,dev*3));pts.push([x,z0+lift,1+(p[3]-1)*Math.min(1,0.4+dev)]);}
+    for(let i=1;i<pts.length;i++){
+      const A=pts[i-1],B=pts[i];const c=cmapSpeed((B[2]-0.35)/1.15);
+      ctx.strokeStyle=rgb(c,0.85);ctx.lineWidth=1.6;ctx.setLineDash([9,7]);ctx.lineDashOffset=-t*40*B[2];
+      ctx.beginPath();ctx.moveTo(sx(A[0]),sz(A[1]));ctx.lineTo(sx(B[0]),sz(B[1]));ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+  // recirculation bubbles grow with development (illustrative)
+  const vort=(cx,cz,rx,rz,col)=>{if(rx<0.02)return;for(let k=0;k<3;k++){const f=1-k*0.28;ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.setLineDash([6,6]);ctx.lineDashOffset=t*30*(k%2?1:-1);ctx.beginPath();ctx.ellipse(sx(cx),sz(cz),rx*f*s,rz*f*s,0,0,Math.PI*2);ctx.stroke();}ctx.setLineDash([]);};
+  const wd=Math.max(0,(dev-0.08)/0.92);
+  vort(L/2+0.75,0.55,0.95*wd,0.42*wd,'rgba(110,160,240,0.85)');
+  vort(L/2+0.55,1.0,0.5*wd,0.2*wd,'rgba(110,160,240,0.6)');
+  const rw=Math.max(0,(dev-0.25)/0.75);vort(-L/2+0.79*L,1.13,0.2*rw,0.06*rw,'rgba(255,190,90,0.9)');
+  // car silhouette
+  ctx.beginPath();const N=80;for(let i=0;i<=N;i++){const tt=i/N,p=profAt(tt),x=tt*L-L/2;i?ctx.lineTo(sx(x),sz(p[1])):ctx.moveTo(sx(x),sz(p[1]));}
+  for(let i=N;i>=0;i--){const tt=i/N,p=profAt(tt),x=tt*L-L/2;ctx.lineTo(sx(x),sz(p[0]));}
+  ctx.closePath();const cg=ctx.createLinearGradient(0,sz(1.4),0,sz(0.2));cg.addColorStop(0,'#e9eef2');cg.addColorStop(1,'#9fb0bc');ctx.fillStyle=cg;ctx.fill();ctx.strokeStyle='#ffffff';ctx.lineWidth=1;ctx.stroke();
+  const xf=-L/2+CAR_DIM.fo;[xf,xf+CAR_DIM.wb].forEach(x=>{ctx.fillStyle='#222a31';ctx.beginPath();ctx.arc(sx(x),sz(CAR_DIM.wr),CAR_DIM.wr*s,0,Math.PI*2);ctx.fill();ctx.fillStyle='#8a98a3';ctx.beginPath();ctx.arc(sx(x),sz(CAR_DIM.wr),CAR_DIM.wr*s*0.45,0,Math.PI*2);ctx.fill();});
+  // overlay text
+  ctx.font='600 12px system-ui,"Microsoft YaHei",sans-serif';ctx.textBaseline='top';ctx.textAlign='left';
+  ctx.fillStyle='rgba(8,26,37,0.7)';ctx.fillRect(10,10,218,24);ctx.fillStyle='#e6f2f8';ctx.fillText(`当前求解：${field}  ·  发展度 ${Math.round(dev*100)}%`,18,15);
+  if(rw>0.3){ctx.fillStyle='rgba(255,200,120,0.95)';ctx.fillText('后窗分离泡',sx(-L/2+0.79*L)-30,sz(1.45));}
+  if(wd>0.3){ctx.fillStyle='rgba(160,195,250,0.95)';ctx.fillText('尾流回流区',sx(L/2+0.5),sz(1.3));}
+}
+
+function drawResiduals(cv,hist){
+  const ctx=cv.getContext('2d');const dpr=window.devicePixelRatio||1;const W=cv.clientWidth||520,H=cv.clientHeight||200;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+  const all=hist.flatMap(h=>(h.values||[]).filter(v=>v>0));if(!all.length)return;
+  const lmin=Math.floor(Math.log10(Math.min(...all))),lmax=Math.ceil(Math.log10(Math.max(...all)));const n=Math.max(...hist.map(h=>(h.values||[]).length));
+  ctx.fillStyle='#fbfaf6';ctx.fillRect(0,0,W,H);
+  const X=i=>40+i/(Math.max(1,n-1))*(W-50),Y=v=>10+(lmax-Math.log10(v))/(lmax-lmin||1)*(H-30);
+  const cols=['#1b5a7a','#2a8583','#6b5ca5','#d9822b','#9b262a','#1f6a3e'];
+  hist.forEach((h,k)=>{ctx.strokeStyle=cols[k%cols.length];ctx.lineWidth=1.5;ctx.beginPath();(h.values||[]).forEach((v,i)=>{if(v>0){i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v));}});ctx.stroke();ctx.fillStyle=cols[k%cols.length];ctx.font='11px system-ui';ctx.fillText(h.field||`#${k}`,W-60,14+k*13);});
 }
 
 function renderDualLine(){
